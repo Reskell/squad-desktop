@@ -62,6 +62,12 @@ pub struct ReglagesRetro {
     /// Vrai pour entrer directement avec le dernier profil, sans l'écran de choix.
     #[serde(default)]
     pub entrer_direct: bool,
+    /// Le dossier où les sauvegardes sont synchronisées (NAS, Google Drive…).
+    #[serde(default)]
+    pub dossier_synchro: Option<String>,
+    /// Le compte RetroAchievements (jeton seulement, jamais le mot de passe).
+    #[serde(default)]
+    pub retroachievements: Option<squad_retro::succes::CompteRa>,
 }
 
 #[derive(Serialize, Clone)]
@@ -104,6 +110,8 @@ pub struct MaFiche {
     pub etiquettes: Vec<String>,
     pub collections: Vec<String>,
     pub note: String,
+    /// Le salon Discord de la bande pour ce jeu, ouvert au lancement.
+    pub discord: String,
     pub reglages: ReglagesJeu,
     pub codes: Vec<Code>,
     /// Pour chaque mod : option → choix.
@@ -128,6 +136,8 @@ impl MaFiche {
         self.etiquettes = propre(self.etiquettes);
         self.collections = propre(self.collections);
         self.note = self.note.chars().take(4000).collect();
+        let d = self.discord.trim();
+        self.discord = if d.starts_with("https://discord.com/") || d.starts_with("https://discord.gg/") || d.starts_with("discord://") { d.chars().take(300).collect() } else { String::new() };
         self.codes.truncate(100);
         self
     }
@@ -168,6 +178,15 @@ pub struct PoteEnLigne {
     pub room_lien: Option<String>,
     pub room_joueurs: Option<usize>,
     pub room_places: Option<usize>,
+}
+
+/// La Wii U (Cemu) et la DS (melonDS) n'ont pas de jeu en ligne par la room.
+fn sans_jeu_en_ligne(console: Console) -> Result<(), String> {
+    match console.moteur() {
+        squad_retro::Moteur::Cemu => Err("Cemu n'a pas de jeu en ligne entre potes : la Wii U se joue seul ou à plusieurs sur ce PC.".into()),
+        squad_retro::Moteur::MelonDs => Err("Pour la DS, le multijoueur passe par melonDS : menu Multijoueur > « Héberger une partie LAN » (même réseau ou Tailscale).".into()),
+        _ => Ok(()),
+    }
 }
 
 /// Le bilan du profil actif.
@@ -633,6 +652,8 @@ impl Retro {
             .map_err(|e| format!("Impossible d'écrire la config de {} : {e}", console.nom()))?;
         self.ecrire_codes(console, &variante.chemin, &perso)
             .map_err(|e| format!("Impossible d'écrire les codes de {titre} : {e}"))?;
+        self.ecrire_retroachievements(console)
+            .map_err(|e| format!("Impossible d'écrire la config RetroAchievements : {e}"))?;
         let commande = lancement::commande(console, &variante.chemin, &ou, session.as_ref());
         let mut enfant = commande
             .vers_process()
@@ -663,6 +684,9 @@ impl Retro {
             moi.historique.lock().unwrap().terminer(&chemin_partie, fin);
             moi.ecrire_historique();
             *moi.en_cours.lock().unwrap() = None;
+            if moi.reglages().dossier_synchro.is_some() {
+                let _ = moi.synchroniser();
+            }
             moi.noter_a_envoyer(PartieRetro { id: format!("retro-{debut}"), console, titre: titre.clone(), started_at: debut, ended_at: fin });
             if let Some(app) = app {
                 let _ = app.emit("retro-partie", serde_json::json!({ "titre": titre, "en_cours": false }));
@@ -684,6 +708,10 @@ impl Retro {
             }
         }
         let ou = self.emplacements();
+        if matches!(console, Console::WiiU | Console::Nds) {
+            // Cemu et melonDS gèrent leurs codes eux-mêmes.
+            return Ok(());
+        }
         if matches!(console, Console::Gamecube | Console::Wii) {
             let Some(id) = jaquettes::id_disque(fichier) else { return Ok(()) };
             let dossier = ou.dossier_dolphin().join("GameSettings");
@@ -717,6 +745,98 @@ impl Retro {
             fs::write(&cfg, t)?;
         }
         Ok(())
+    }
+
+    // ----- RetroAchievements -----
+
+    fn ecrire_retroachievements(&self, console: Console) -> std::io::Result<()> {
+        let Some(compte) = self.reglages().retroachievements else { return Ok(()) };
+        let ou = self.emplacements();
+        match console.moteur() {
+            squad_retro::Moteur::Retroarch { .. } => {
+                let cfg = squad_retro::retroarch::chemin_config(&ou.configs(), console);
+                let mut t = fs::read_to_string(&cfg).unwrap_or_default();
+                for l in squad_retro::succes::lignes_retroarch(&compte) {
+                    t.push_str(&l);
+                    t.push('\n');
+                }
+                fs::write(cfg, t)
+            }
+            squad_retro::Moteur::Dolphin => {
+                let dossier = ou.dossier_dolphin().join("Config");
+                fs::create_dir_all(&dossier)?;
+                fs::write(dossier.join("RetroAchievements.ini"), squad_retro::succes::ini_dolphin(&compte))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// Se connecter à RetroAchievements : on ne garde que le jeton.
+    pub async fn connexion_ra(&self, utilisateur: String, mot_de_passe: String, hardcore: bool) -> Result<String, String> {
+        let corps = squad_retro::succes::corps_connexion(utilisateur.trim(), &mot_de_passe);
+        let reponse = reqwest::Client::new()
+            .post(squad_retro::succes::URL_CONNEXION)
+            .header("Content-Type", "application/x-www-form-urlencoded")
+            .header("User-Agent", "SQUAD-RETRO/1.0")
+            .body(corps)
+            .send()
+            .await
+            .map_err(|_| "RetroAchievements ne répond pas. Vérifie ta connexion.".to_string())?
+            .text()
+            .await
+            .map_err(|_| "Réponse illisible de RetroAchievements.".to_string())?;
+        let mut compte = squad_retro::succes::lire_reponse(&reponse)?;
+        compte.hardcore = hardcore;
+        let nom = compte.utilisateur.clone();
+        self.modifier(|r| r.retroachievements = Some(compte));
+        Ok(nom)
+    }
+
+    pub fn reglage_ra(&self, hardcore: Option<bool>, deconnecter: bool) {
+        self.modifier(|r| {
+            if deconnecter {
+                r.retroachievements = None;
+            } else if let (Some(c), Some(h)) = (r.retroachievements.as_mut(), hardcore) {
+                c.hardcore = h;
+            }
+        });
+    }
+
+    // ----- Sauvegardes synchronisées (NAS, cloud) -----
+
+    /// Les dossiers de sauvegardes de chaque émulateur, avec leur nom dans le
+    /// dossier synchronisé.
+    fn dossiers_de_sauvegardes(&self) -> Vec<(&'static str, PathBuf)> {
+        let ou = self.emplacements();
+        vec![
+            ("retroarch", ou.sauvegardes()),
+            ("dolphin-gc", ou.dossier_dolphin().join("GC")),
+            ("dolphin-wii", ou.dossier_dolphin().join("Wii").join("title")),
+            ("cemu", squad_retro::autonomes::dossier_cemu(&ou).join("mlc01").join("usr").join("save")),
+        ]
+    }
+
+    pub fn choisir_synchro(&self, dossier: Option<&Path>) {
+        self.modifier(|r| r.dossier_synchro = dossier.map(|d| d.to_string_lossy().into_owned()));
+    }
+
+    /// Synchronise toutes les sauvegardes avec le dossier choisi.
+    pub fn synchroniser(&self) -> Result<squad_retro::synchro::Bilan, String> {
+        let Some(distant) = self.reglages().dossier_synchro.map(PathBuf::from) else {
+            return Err("Choisis d'abord un dossier de synchronisation (NAS, Google Drive…).".into());
+        };
+        if !distant.is_dir() {
+            return Err(format!("Le dossier {} est introuvable (NAS éteint ou disque débranché ?).", distant.display()));
+        }
+        let racine = distant.join("SQUAD-RETRO");
+        let mut total = squad_retro::synchro::Bilan::default();
+        for (nom, local) in self.dossiers_de_sauvegardes() {
+            let b = squad_retro::synchro::synchroniser(&local, &racine.join(nom))
+                .map_err(|e| format!("Synchronisation de {nom} impossible : {e}"))?;
+            total.envoyes += b.envoyes;
+            total.recus += b.recus;
+        }
+        Ok(total)
     }
 
     // ----- Lien avec le site SQUAD//LOG -----
@@ -1098,7 +1218,7 @@ impl Retro {
         Ok((
             console,
             titre,
-            Place { pseudo: self.pseudo(), pret: false, versions: Etat::charger(&self.emplacements()).versions(), sha1, avatar: Some(self.avatar()), port: None },
+            Place { pseudo: self.pseudo(), pret: false, versions: Etat::charger(&self.emplacements()).versions(), sha1, avatar: Some(self.avatar()), port: None, spectateur: false },
         ))
     }
 
@@ -1106,6 +1226,7 @@ impl Retro {
     pub fn heberger(self: &Arc<Self>, app: AppHandle, chemin: &str, max: usize, mot_de_passe: Option<String>, adresse: String) -> Result<String, String> {
         self.quitter_room();
         let (console, titre, place) = self.place(chemin)?;
+        sans_jeu_en_ligne(console)?;
         let port_jeu = match console.moteur() {
             squad_retro::Moteur::Dolphin => netplay::PORT_DOLPHIN,
             _ => netplay::PORT_RETROARCH,
@@ -1113,7 +1234,7 @@ impl Retro {
         let id = format!("{:x}", room_reseau::maintenant_ms());
         let room = Room::nouvelle(&id, console, &titre, place, max, mot_de_passe.is_some());
         let room_initiale = room.clone();
-        let session = Session { role: Role::Heberger { port: port_jeu }, pseudo: self.pseudo(), mot_de_passe: mot_de_passe.clone(), relais: None, port_manette: Some(1) };
+        let session = Session { role: Role::Heberger { port: port_jeu }, pseudo: self.pseudo(), mot_de_passe: mot_de_passe.clone(), relais: None, port_manette: Some(1), spectateur: false };
         *self.prevue.lock().unwrap() = Some((chemin.to_string(), session));
         let moi = self.clone();
         let app2 = app.clone();
@@ -1133,10 +1254,12 @@ impl Retro {
     }
 
     /// Rejoint une room avec un lien d'invitation, pour la version du jeu choisie.
-    pub fn rejoindre(self: &Arc<Self>, app: AppHandle, lien: &str, chemin: &str, mot_de_passe: Option<String>) -> Result<(), String> {
+    pub fn rejoindre(self: &Arc<Self>, app: AppHandle, lien: &str, chemin: &str, mot_de_passe: Option<String>, spectateur: bool) -> Result<(), String> {
         self.quitter_room();
         let inv = Invitation::lire(lien.trim())?;
-        let (console, _, place) = self.place(chemin)?;
+        let (console, _, mut place) = self.place(chemin)?;
+        sans_jeu_en_ligne(console)?;
+        place.spectateur = spectateur;
         if console != inv.console {
             return Err(format!("Cette room est pour la {}, pas la {}.", inv.console.nom(), console.nom()));
         }
@@ -1150,6 +1273,7 @@ impl Retro {
             mot_de_passe: mot_de_passe.clone(),
             relais: None,
             port_manette: None,
+            spectateur,
         };
         *self.prevue.lock().unwrap() = Some((chemin.to_string(), session));
         let moi = self.clone();
@@ -1447,7 +1571,7 @@ mod tests {
         assert_eq!(retro.reglages().theme, None);
         retro.choisir_theme(Some("wii".into()), true, true, false);
 
-        let place = |p: &str| Place { pseudo: p.into(), pret: false, versions: Default::default(), sha1: String::new(), avatar: None, port: None };
+        let place = |p: &str| Place { pseudo: p.into(), pret: false, versions: Default::default(), sha1: String::new(), avatar: None, port: None, spectateur: false };
         let room = Room {
             id: "r".into(),
             console: Console::Gamecube,

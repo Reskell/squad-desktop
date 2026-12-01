@@ -407,6 +407,51 @@ fn retro_choisir_theme(retro: EtatRetro<'_>, theme: Option<String>, clair: bool,
 }
 
 #[tauri::command]
+async fn retro_connexion_ra(app: AppHandle, utilisateur: String, mot_de_passe: String, hardcore: bool) -> Result<String, String> {
+    let retro = app.state::<std::sync::Arc<retro::Retro>>().inner().clone();
+    retro.connexion_ra(utilisateur, mot_de_passe, hardcore).await
+}
+
+#[tauri::command]
+fn retro_reglage_ra(retro: EtatRetro<'_>, hardcore: Option<bool>, deconnecter: bool) {
+    retro.reglage_ra(hardcore, deconnecter)
+}
+
+/// Choisir le dossier de synchronisation des sauvegardes (ou l'oublier).
+#[tauri::command]
+async fn retro_choisir_synchro(app: AppHandle, oublier: Option<bool>) -> Option<String> {
+    let retro = app.state::<std::sync::Arc<retro::Retro>>().inner().clone();
+    if oublier == Some(true) {
+        retro.choisir_synchro(None);
+        return None;
+    }
+    let dossier = app
+        .dialog()
+        .file()
+        .set_title("Où synchroniser tes sauvegardes (NAS, Google Drive, OneDrive…)")
+        .blocking_pick_folder()?;
+    let chemin = dossier.into_path().ok()?;
+    retro.choisir_synchro(Some(&chemin));
+    Some(chemin.to_string_lossy().into_owned())
+}
+
+#[tauri::command]
+fn retro_synchroniser(retro: EtatRetro<'_>) -> Result<squad_retro::synchro::Bilan, String> {
+    retro.synchroniser()
+}
+
+/// Ouvre un lien (salon Discord d'un jeu…) dans l'appli qui va avec.
+#[tauri::command]
+fn retro_ouvrir_lien(app: AppHandle, url: String) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let ok = url.starts_with("https://discord.com/") || url.starts_with("https://discord.gg/") || url.starts_with("discord://") || url.starts_with("https://www.google.com/search?");
+    if !ok {
+        return Err("Seuls les liens Discord s'ouvrent depuis SQUAD//RETRO.".into());
+    }
+    app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 fn retro_enregistrer_fiche(retro: EtatRetro<'_>, console: squad_retro::Console, titre: String, fiche: retro::MaFiche) -> Result<retro::MaFiche, String> {
     retro.enregistrer_fiche(console, &titre, fiche)
 }
@@ -622,8 +667,8 @@ fn retro_heberger(
 }
 
 #[tauri::command]
-fn retro_rejoindre(app: AppHandle, retro: EtatRetro<'_>, lien: String, chemin: String, mot_de_passe: Option<String>) -> Result<(), String> {
-    retro.rejoindre(app, &lien, &chemin, mot_de_passe.filter(|m| !m.is_empty()))
+fn retro_rejoindre(app: AppHandle, retro: EtatRetro<'_>, lien: String, chemin: String, mot_de_passe: Option<String>, spectateur: Option<bool>) -> Result<(), String> {
+    retro.rejoindre(app, &lien, &chemin, mot_de_passe.filter(|m| !m.is_empty()), spectateur.unwrap_or(false))
 }
 
 /// Lit un lien d'invitation (pour savoir quel jeu choisir avant de rejoindre).
@@ -1242,6 +1287,12 @@ pub fn run() {
             // Ctrl+Maj+F6 : l'overlay Street Fighter 6, partout. Si un autre
             // programme a déjà pris ce raccourci, l'app démarre quand même
             // (le bouton de PLAY reste là).
+            // Ctrl+Alt+R : SQUAD//RETRO, partout.
+            let _ = app.global_shortcut().on_shortcut("ctrl+alt+R", |app, _raccourci, evenement| {
+                if evenement.state == ShortcutState::Pressed {
+                    let _ = ouvrir_retro(app);
+                }
+            });
             let _ = app.global_shortcut().on_shortcut(RACCOURCI_SF6, |app, _raccourci, evenement| {
                 if evenement.state == ShortcutState::Pressed {
                     basculer_l_overlay_sf6(app);
@@ -1327,6 +1378,11 @@ pub fn run() {
             retro_choisir_compte,
             retro_choisir_theme,
             retro_croises,
+            retro_connexion_ra,
+            retro_reglage_ra,
+            retro_choisir_synchro,
+            retro_synchroniser,
+            retro_ouvrir_lien,
             retro_parties_a_envoyer,
             retro_parties_envoyees,
             retro_room_publique,
