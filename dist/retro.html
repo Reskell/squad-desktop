@@ -218,11 +218,11 @@ const { listen } = window.__TAURI__.event;
 const REGIONS = { france:"FR", europe:"EU", usa:"US", japon:"JP", monde:"Monde", autre:"?" };
 const NOMS_PAD = { sud:"Bas (A / Croix)", est:"Droite (B / Rond)", ouest:"Gauche (X / Carré)", nord:"Haut (Y / Triangle)", l1:"L1 / LB", r1:"R1 / RB", l2:"L2 / LT", r2:"R2 / RT", l3:"Stick gauche (clic)", r3:"Stick droit (clic)", start:"Start", select:"Select / Back", haut:"Croix haut", bas:"Croix bas", gauche:"Croix gauche", droite:"Croix droite" };
 // Les consoles prioritaires d'abord, chacune avec sa couleur de tuile.
-const ORDRE_CONSOLES = ["gamecube", "wii", "wiiu", "n64", "snes", "nes", "ps1", "gba", "gb", "nds", "megadrive", "mastersystem", "pcengine", "saturn", "dreamcast", "psp", "ps2", "arcade"];
+const ORDRE_CONSOLES = ["gamecube", "wii", "wiiu", "switch", "n64", "snes", "nes", "ps1", "gba", "gb", "nds", "megadrive", "mastersystem", "pcengine", "saturn", "dreamcast", "psp", "ps2", "arcade"];
 // Les consoles toujours affichées ; les autres apparaissent dès qu'elles ont un jeu.
 const PRINCIPALES = ["gamecube", "wii", "n64", "snes", "nes", "ps1"];
 const COULEUR = { gamecube:"#6a5acd", wii:"#2fa8e0", n64:"#2e9e5b", snes:"#8e7cc3", nes:"#e4002b", ps1:"#7d8590",
-  gb:"#8bac0f", gba:"#5b3fa8", nds:"#3a4a5c", mastersystem:"#c8102e", megadrive:"#1f1f1f", pcengine:"#e5752a", saturn:"#5a6b8c", dreamcast:"#f07a1a", psp:"#2b2b38", ps2:"#1d3f8f", arcade:"#d4a017", wiiu:"#009ac7" };
+  gb:"#8bac0f", gba:"#5b3fa8", nds:"#3a4a5c", mastersystem:"#c8102e", megadrive:"#1f1f1f", pcengine:"#e5752a", saturn:"#5a6b8c", dreamcast:"#f07a1a", psp:"#2b2b38", ps2:"#1d3f8f", arcade:"#d4a017", wiiu:"#009ac7", switch:"#e60012" };
 let toutesConsoles = false;
 // Nos palettes (aucune n'est la charte d'une marque).
 const PALETTES = { squad:["SQUAD","#7c5cff"], corneille:["Corneille","#19b5a5"], indigo:["Indigo","#6a5acd"], ciel:["Ciel","#2fa8e0"], cerise:["Cerise","#e4002b"], lavande:["Lavande","#8e7cc3"], foret:["Forêt","#2e9e5b"], soleil:["Soleil","#f5a623"], braise:["Braise","#ff6b3d"], bonbon:["Bonbon","#ff6fb5"], menthe:["Menthe","#3ecf8e"] };
@@ -635,7 +635,7 @@ async function accueil(v) {
       el("span", { class: "icone" }, el("span", { class: "pastille" + (c.manques.length ? " non" : "") })),
       el("b", {}, c.nom), el("small", {}, `${n} jeu${n > 1 ? "x" : ""} · ${c.manques.length ? "pas encore prête" : c.configuree ? "prête" : "à configurer"}`));
   }), cachees.length ? el("button", { class: "tuile neutre", onclick: () => { toutesConsoles = !toutesConsoles; son("deplacer"); dessiner(); } },
-    el("b", {}, toutesConsoles ? "Moins de consoles" : `+ ${cachees.length} consoles`), el("small", {}, toutesConsoles ? "" : "Wii U, Game Boy, GBA, DS, Mega Drive, Saturn, Dreamcast, PSP, PS2, arcade…")) : null));
+    el("b", {}, toutesConsoles ? "Moins de consoles" : `+ ${cachees.length} consoles`), el("small", {}, toutesConsoles ? "" : "Wii U, Switch, Game Boy, GBA, DS, Mega Drive, Saturn, Dreamcast, PSP, PS2, arcade…")) : null));
 
   v.append(el("h3", {}, "Ta plaza"));
   const croises = await invoke("retro_croises").catch(() => []);
@@ -849,6 +849,17 @@ async function installation(v) {
     bouton.disabled = false; await rafraichir(); if (vue === "installation") dessiner();
   } }, "Installer / mettre à jour");
   v.append(el("div", { class: "ligne" }, bouton), barre, texte);
+  // La Switch : Nextendo, avec les clés et le firmware de sa propre console.
+  const sw = await invoke("retro_etat_switch").catch(() => null);
+  if (sw) {
+    const etape = !sw.installe ? "Installe d'abord les émulateurs (bouton ci-dessus)." : !sw.cles ? "Il manque les clés de ta Switch (prod.keys)." : !sw.firmware ? "Il manque le firmware : ouvre Nextendo, puis Outils > Installer un firmware." : "Prête : tes jeux Switch se lancent depuis la bibliothèque.";
+    v.append(el("h3", {}, "Switch (Nextendo)"),
+      el("div", { class: "jeu" }, el("div", { class: "titre" }, "Nextendo", el("small", {}, etape)),
+        el("span", { class: "badge " + (sw.installe && sw.cles && sw.firmware ? "ok" : "att") }, sw.installe && sw.cles && sw.firmware ? "Prête" : "À finir"),
+        el("button", { class: "b", onclick: () => essayer(async () => { const ok = await invoke("retro_cles_switch"); dessiner(); return ok; }, (ok) => ok ? "Clés de ta Switch enregistrées." : "Annulé.").catch(() => {}) }, "Clés de ma Switch…"),
+        el("button", { class: "b", onclick: () => essayer(() => invoke("retro_ouvrir_nextendo"), "Nextendo s'ouvre : firmware (Outils), compte Nextendo (Actions), manette (Options > Réglages > Entrées).").catch(() => {}) }, "Ouvrir Nextendo")),
+      el("p", { style: "color:var(--gris)" }, "Pour jouer en ligne : dans Nextendo, Actions > Nextendo Network sign-in avec ton compte nextendo.network, puis le mode en ligne du jeu. La manette se règle une fois dans Nextendo."));
+  }
   v.append(el("h3", {}, "Installé sur ce PC"));
   const integrite = await invoke("retro_integrite");
   const lignes = Object.entries(etat.versions);

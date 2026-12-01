@@ -218,6 +218,7 @@ pub struct PoteEnLigne {
 fn sans_jeu_en_ligne(console: Console) -> Result<(), String> {
     match console.moteur() {
         squad_retro::Moteur::Cemu => Err("Cemu n'a pas de jeu en ligne entre potes : la Wii U se joue seul ou à plusieurs sur ce PC.".into()),
+        squad_retro::Moteur::Nextendo => Err("La Switch joue en ligne dans le jeu lui-même : mode en ligne par ton compte Nextendo, ou « Jeu local / sans fil local » entre joueurs Nextendo.".into()),
         squad_retro::Moteur::MelonDs => Err("Pour la DS, le multijoueur passe par melonDS : menu Multijoueur > « Héberger une partie LAN » (même réseau ou Tailscale).".into()),
         _ => Ok(()),
     }
@@ -761,8 +762,8 @@ impl Retro {
             }
         }
         let ou = self.emplacements();
-        if matches!(console, Console::WiiU | Console::Nds) {
-            // Cemu et melonDS gèrent leurs codes eux-mêmes.
+        if matches!(console, Console::WiiU | Console::Nds | Console::Switch) {
+            // Cemu, melonDS et Nextendo gèrent leurs codes eux-mêmes.
             return Ok(());
         }
         if matches!(console, Console::Gamecube | Console::Wii) {

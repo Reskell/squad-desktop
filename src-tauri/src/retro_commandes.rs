@@ -207,6 +207,27 @@ pub fn retro_diffusion_recevoir(retro: EtatRetro<'_>, hote: String) -> Result<()
     retro.diffusion_recevoir(&hote)
 }
 
+// ----- Switch -----
+
+#[tauri::command]
+pub async fn retro_cles_switch(app: AppHandle) -> Result<bool, String> {
+    let Some(f) = app.dialog().file().set_title("Les clés de ta Switch (prod.keys)").blocking_pick_file() else {
+        return Ok(false);
+    };
+    let chemin = f.into_path().map_err(|e| e.to_string())?;
+    retro_de(&app).cles_switch(&chemin).map(|_| true)
+}
+
+#[tauri::command]
+pub fn retro_etat_switch(retro: EtatRetro<'_>) -> serde_json::Value {
+    retro.etat_switch()
+}
+
+#[tauri::command]
+pub fn retro_ouvrir_nextendo(retro: EtatRetro<'_>) -> Result<(), String> {
+    retro.ouvrir_nextendo()
+}
+
 // ----- Manettes, invité, serveur local, mode TV -----
 
 #[tauri::command]
@@ -238,7 +259,10 @@ pub fn retro_plein_ecran(app: AppHandle, actif: bool) -> Result<(), String> {
 
 /// Les commandes de ce module, pour build.rs et la capacité de la fenêtre.
 #[cfg(test)]
-pub const NOMS: [&str; 33] = [
+pub const NOMS: [&str; 36] = [
+    "retro_cles_switch",
+    "retro_etat_switch",
+    "retro_ouvrir_nextendo",
     "retro_reglages_public",
     "retro_activer_optionnel",
     "retro_ranger",

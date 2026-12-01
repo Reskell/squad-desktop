@@ -35,7 +35,7 @@ gilrs = "0.11"
 # Le serveur local : téléphone comme manette, overlay OBS (et son QR code).
 tiny_http = "0.12"
 qrcode = { version = "0.15", default-features = false, features = ["svg"] }
-squad_retro = { git = "https://github.com/Reskell/Squad-retro", rev = "e81c9879fc429f8ca3aa30fdfeac83ba1ebb5625" }
+squad_retro = { git = "https://github.com/Reskell/Squad-retro", rev = "1c4520dddc7297980db7274f24ae44f378ac9275" }
 
 [target.'cfg(windows)'.dependencies]
 # Les manettes Xbox virtuelles des téléphones (pilote ViGEmBus).

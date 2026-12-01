@@ -551,6 +551,35 @@ impl Retro {
         Command::new(&exe).args(diffusion::arguments_reception(&hote)).spawn().map(|_| ()).map_err(|e| format!("Moonlight ne démarre pas : {e}"))
     }
 
+    // ----- Switch (Nextendo) -----
+
+    /// Copie les clés de sa Switch (prod.keys) dans Nextendo.
+    pub fn cles_switch(&self, prod: &Path) -> Result<(), String> {
+        squad_retro::autonomes::installer_cles_switch(&self.emplacements(), prod)
+    }
+
+    /// Où en est la Switch : installé, clés, firmware.
+    pub fn etat_switch(&self) -> serde_json::Value {
+        let ou = self.emplacements();
+        serde_json::json!({
+            "installe": squad_retro::autonomes::exe_nextendo(&ou).is_file(),
+            "cles": squad_retro::autonomes::cles_switch(&ou).is_file(),
+            "firmware": squad_retro::autonomes::firmware_switch(&ou),
+        })
+    }
+
+    /// Ouvre Nextendo sans jeu : installer le firmware, se connecter au
+    /// réseau Nextendo, régler la manette.
+    pub fn ouvrir_nextendo(&self) -> Result<(), String> {
+        let ou = self.emplacements();
+        let exe = squad_retro::autonomes::exe_nextendo(&ou);
+        if !exe.is_file() {
+            return Err("Nextendo n'est pas installé : clique sur « Installer / mettre à jour ».".into());
+        }
+        squad_retro::autonomes::preparer_nextendo(&ou).map_err(|e| e.to_string())?;
+        Command::new(&exe).current_dir(exe.parent().unwrap_or(Path::new("."))).spawn().map(|_| ()).map_err(|e| format!("Nextendo ne démarre pas : {e}"))
+    }
+
     // ----- Profil invité -----
 
     /// Un profil temporaire pour un pote de passage : il s'efface en partant.

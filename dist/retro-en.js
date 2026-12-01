@@ -112,6 +112,10 @@ window.traduction = (() => {
     "Ce qu'il faut": "What you need", "✔ tu as exactement la même version": "✔ you have the exact same version", "par le relais": "through the relay", "émulateurs à jour": "emulators up to date",
     "✖ ta version est différente de celle de l'hôte : la partie se désynchroniserait": "✖ your version differs from the host's: the game would desync", "✖ tu n'as pas ce jeu dans ta bibliothèque": "✖ you don't have this game in your library",
     "mot de passe demandé": "password required", "privée": "private",
+    "Clés de ma Switch…": "My Switch keys…", "Ouvrir Nextendo": "Open Nextendo", "À finir": "To finish", "Prête : tes jeux Switch se lancent depuis la bibliothèque.": "Ready: your Switch games start from the library.",
+    "Installe d'abord les émulateurs (bouton ci-dessus).": "Install the emulators first (button above).", "Il manque les clés de ta Switch (prod.keys).": "Your Switch keys (prod.keys) are missing.",
+    "Il manque le firmware : ouvre Nextendo, puis Outils > Installer un firmware.": "The firmware is missing: open Nextendo, then Tools > Install firmware.",
+    "Pour jouer en ligne : dans Nextendo, Actions > Nextendo Network sign-in avec ton compte nextendo.network, puis le mode en ligne du jeu. La manette se règle une fois dans Nextendo.": "To play online: in Nextendo, Actions > Nextendo Network sign-in with your nextendo.network account, then the game's online mode. Set up your controller once in Nextendo.",
     "Astuce : Ta partie est sauvegardée en quittant : tu reprendras au même endroit.": "Tip: your game is saved when you quit: you'll pick up where you left off.",
   };
   const MOTIFS = [
