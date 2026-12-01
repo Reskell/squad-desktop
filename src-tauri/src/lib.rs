@@ -34,6 +34,8 @@ mod mods;
 mod parties;
 mod reglages;
 mod retro;
+mod retro_commandes;
+mod serveur_local;
 mod serveurs;
 mod steam;
 
@@ -167,10 +169,15 @@ fn retro_squad_en_ligne(retro: EtatRetro<'_>) -> Vec<retro::PoteEnLigne> {
 /// « Rejoindre » une room depuis le site : ouvre SQUAD//RETRO sur l'invitation.
 #[tauri::command]
 fn retro_ouvrir_invitation(app: AppHandle, lien: String) -> Result<(), String> {
-    if !lien.starts_with(squad_retro::netplay::SCHEMA) {
-        return Err("Ce lien n'est pas une invitation SQUAD//RETRO.".into());
-    }
-    ouvrir_retro(&app).map_err(|e| e.to_string())?;
+    envoyer_invitation(&app, &lien)
+}
+
+/// Ouvre SQUAD//RETRO sur une invitation (lien direct ou lien web).
+fn envoyer_invitation(app: &AppHandle, lien: &str) -> Result<(), String> {
+    let lien = squad_retro::netplay::Invitation::lire_partout(lien)
+        .map_err(|_| "Ce lien n'est pas une invitation SQUAD//RETRO.".to_string())?
+        .lien();
+    ouvrir_retro(app).map_err(|e| e.to_string())?;
     // La fenêtre vient peut-être de s'ouvrir : on lui laisse le temps d'écouter.
     let app2 = app.clone();
     std::thread::spawn(move || {
@@ -722,6 +729,17 @@ async fn retro_ping(adresse: String, port: Option<u16>) -> Result<(u128, String)
 /// qui marche aussi sans compte SQUAD — la base de l'app publique.
 const RETRO: &str = "retro";
 
+/// Où l'app range ses données. En mode portable (un fichier `portable.txt`
+/// à côté de l'exécutable, pour une clé USB), tout va dans le dossier
+/// `SQUAD-donnees` à côté de lui ; sinon dans le dossier habituel de Windows.
+fn dossier_donnees(app: &AppHandle) -> Option<std::path::PathBuf> {
+    let a_cote = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.to_path_buf()));
+    if let Some(d) = a_cote.filter(|d| d.join("portable.txt").is_file()) {
+        return Some(d.join("SQUAD-donnees"));
+    }
+    app.path().app_data_dir().ok()
+}
+
 fn ouvrir_retro(app: &AppHandle) -> tauri::Result<()> {
     if let Some(fenetre) = app.get_webview_window(RETRO) {
         let _ = fenetre.show();
@@ -740,7 +758,7 @@ fn ouvrir_retro(app: &AppHandle) -> tauri::Result<()> {
 /// La boucle qui regarde quels jeux tournent, dans son propre fil pour ne
 /// jamais bloquer la fenêtre.
 fn demarrer_la_surveillance(app: &AppHandle) {
-    let fichier = app.path().app_data_dir().ok().map(|d| d.join("parties.json"));
+    let fichier = dossier_donnees(app).map(|d| d.join("parties.json"));
     app.manage(parties::Parties::charger(fichier));
 
     let app = app.clone();
@@ -1148,6 +1166,15 @@ fn creer_la_fenetre(app: &AppHandle, visible: bool) -> tauri::Result<()> {
 
 pub fn run() {
     tauri::Builder::default()
+        // Une seule instance : un lien squadretro:// cliqué pendant que l'app
+        // tourne arrive dans celle-ci (via le plugin deep-link).
+        .plugin(tauri_plugin_single_instance::init(|app, _arguments, _dossier| {
+            if let Some(f) = app.get_webview_window("main") {
+                let _ = f.show();
+                let _ = f.set_focus();
+            }
+        }))
+        .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
@@ -1157,13 +1184,33 @@ pub fn run() {
         ))
         .setup(|app| {
             let lance_par_windows = std::env::args().any(|a| a == ARG_DEMARRAGE);
-            let donnees = app.path().app_data_dir().ok();
+            let donnees = dossier_donnees(app.handle());
             app.manage(reglages::Reglages::charger(donnees.as_ref().map(|d| d.join("reglages.json"))));
             app.manage(hors_steam::HorsSteam::charger(donnees.as_ref().map(|d| d.join("hors-steam.json"))));
             app.manage(lol::Lol::nouveau());
             app.manage(mods::Mods::charger(donnees.clone()));
-            app.manage(std::sync::Arc::new(retro::Retro::charger(donnees.clone())));
+            let retro = std::sync::Arc::new(retro::Retro::charger(donnees.clone()));
+            app.manage(retro.clone());
+            // Le téléphone comme manette et l'overlay OBS.
+            app.manage(serveur_local::ServeurLocal::demarrer(retro));
             retro::demarrer_manettes(app.handle());
+            {
+                use tauri_plugin_deep_link::DeepLinkExt;
+                #[cfg(any(windows, target_os = "linux"))]
+                let _ = app.deep_link().register_all();
+                let h = app.handle().clone();
+                app.deep_link().on_open_url(move |e| {
+                    for u in e.urls() {
+                        let _ = envoyer_invitation(&h, u.as_str());
+                    }
+                });
+                // L'app lancée par un clic sur un lien : il est déjà là.
+                if let Ok(Some(liens)) = app.deep_link().get_current() {
+                    for u in liens {
+                        let _ = envoyer_invitation(app.handle(), u.as_str());
+                    }
+                }
+            }
             if SEUL {
                 // Au démarrage de Windows, il attend LoL sans rien ouvrir.
                 if !lance_par_windows {
@@ -1298,6 +1345,12 @@ pub fn run() {
             // Ctrl+Maj+F6 : l'overlay Street Fighter 6, partout. Si un autre
             // programme a déjà pris ce raccourci, l'app démarre quand même
             // (le bouton de PLAY reste là).
+            // Ctrl+Alt+C : le clip des 30 dernières secondes, en jeu.
+            let _ = app.global_shortcut().on_shortcut("ctrl+alt+C", |app, _raccourci, evenement| {
+                if evenement.state == ShortcutState::Pressed {
+                    retro_commandes::faire_clip(app);
+                }
+            });
             // Ctrl+Alt+R : SQUAD//RETRO, partout.
             let _ = app.global_shortcut().on_shortcut("ctrl+alt+R", |app, _raccourci, evenement| {
                 if evenement.state == ShortcutState::Pressed {
@@ -1401,6 +1454,37 @@ pub fn run() {
             retro_room_publique,
             retro_squad,
             retro_ouvrir_invitation,
+            retro_commandes::retro_reglages_public,
+            retro_commandes::retro_activer_optionnel,
+            retro_commandes::retro_ranger,
+            retro_commandes::retro_ranger_comme,
+            retro_commandes::retro_choisir_a_ranger,
+            retro_commandes::retro_verifier_dump,
+            retro_commandes::retro_guide_dump,
+            retro_commandes::retro_chercher_imports,
+            retro_commandes::retro_chercher_import_dans,
+            retro_commandes::retro_importer,
+            retro_commandes::retro_retirer_dossier,
+            retro_commandes::retro_importer_sauvegarde_console,
+            retro_commandes::retro_verifier_invitation,
+            retro_commandes::retro_carnet,
+            retro_commandes::retro_ecrire_carnet,
+            retro_commandes::retro_reglages_communaute,
+            retro_commandes::retro_proposer_reglages,
+            retro_commandes::retro_manette_communaute,
+            retro_commandes::retro_proposer_manette,
+            retro_commandes::retro_clip,
+            retro_commandes::retro_ouvrir_clips,
+            retro_commandes::retro_diffusion_hote,
+            retro_commandes::retro_diffusion_arreter,
+            retro_commandes::retro_diffusion_accepter,
+            retro_commandes::retro_diffusion_appairer,
+            retro_commandes::retro_diffusion_recevoir,
+            retro_commandes::retro_batteries,
+            retro_commandes::retro_entrer_invite,
+            retro_commandes::retro_sortir_invite,
+            retro_commandes::retro_serveur_local,
+            retro_commandes::retro_plein_ecran,
             retro_squad_en_ligne,
             retro_enregistrer_fiche,
             retro_options_mod,

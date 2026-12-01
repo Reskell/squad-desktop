@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>SQUAD//RETRO — manette</title>
+<style>
+  * { box-sizing: border-box; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: none; }
+  html, body { margin: 0; height: 100%; background: #10131f; color: #eef0f7; font: 15px system-ui, sans-serif; overflow: hidden; }
+  #pivoter { display: none; position: fixed; inset: 0; place-items: center; text-align: center; padding: 30px; background: #10131f; z-index: 9; }
+  @media (orientation: portrait) { #pivoter { display: grid; } }
+  header { position: fixed; top: 0; left: 0; right: 0; display: flex; justify-content: center; gap: 8px; padding: 8px; align-items: center; }
+  header button { background: #1a1f33; color: #9aa1b9; border: 1px solid #343b58; border-radius: 8px; padding: 6px 12px; font: inherit; }
+  header button.actif { background: #f2a33a; color: #1a1205; border-color: #f2a33a; }
+  #etat { color: #9aa1b9; font-size: 13px; margin-left: 8px; }
+  .zone { position: fixed; bottom: 8%; width: 40%; height: 70%; }
+  #gauche { left: 3%; } #droite { right: 3%; }
+  .b { position: absolute; display: grid; place-items: center; background: #1a1f33; border: 2px solid #343b58; border-radius: 50%; font-weight: 700; font-size: 20px; color: #eef0f7; }
+  .b.appuye { background: #f2a33a; color: #1a1205; border-color: #f2a33a; }
+  .croix { border-radius: 12px; width: 22%; height: 22%; }
+  .rond { width: 26%; height: 26%; }
+  .epaule { position: fixed; top: 64px; width: 18%; height: 13%; border-radius: 14px; }
+  .milieu { position: fixed; bottom: 12%; width: 11%; height: 9%; border-radius: 20px; font-size: 13px; }
+  #stick { position: absolute; inset: 8%; border-radius: 50%; border: 2px dashed #343b58; display: none; }
+  #pouce { position: absolute; width: 34%; height: 34%; left: 33%; top: 33%; border-radius: 50%; background: #343b58; }
+  .mode-stick .croix { display: none; } .mode-stick #stick { display: block; }
+</style>
+</head>
+<body>
+<div id="pivoter"><div><b>Tourne ton téléphone</b><br>La manette se tient à l'horizontale.</div></div>
+<header>
+  <span>Joueur</span>
+  <button data-j="1">1</button><button data-j="2">2</button><button data-j="3">3</button><button data-j="4">4</button>
+  <button id="mode">Stick</button>
+  <span id="etat">…</span>
+</header>
+<div class="b epaule" style="left:3%" data-bit="256">L</div>
+<div class="b epaule" style="left:23%" data-g="gauche">ZL</div>
+<div class="b epaule" style="right:23%" data-g="droite">ZR</div>
+<div class="b epaule" style="right:3%" data-bit="512">R</div>
+<div class="b milieu" style="left:38%" data-bit="32">Select</div>
+<div class="b milieu" style="right:38%" data-bit="16">Start</div>
+<div class="zone" id="gauche">
+  <div class="b croix" style="left:39%;top:6%" data-bit="1">▲</div>
+  <div class="b croix" style="left:39%;bottom:6%" data-bit="2">▼</div>
+  <div class="b croix" style="left:6%;top:39%" data-bit="4">◀</div>
+  <div class="b croix" style="right:6%;top:39%" data-bit="8">▶</div>
+  <div id="stick"><div id="pouce"></div></div>
+</div>
+<div class="zone" id="droite">
+  <div class="b rond" style="left:37%;top:2%" data-bit="32768">Y</div>
+  <div class="b rond" style="left:2%;top:37%" data-bit="16384">X</div>
+  <div class="b rond" style="right:2%;top:37%" data-bit="8192">B</div>
+  <div class="b rond" style="left:37%;bottom:2%" data-bit="4096">A</div>
+</div>
+<script>
+  const params = new URLSearchParams(location.search);
+  const jeton = params.get("t") || "";
+  let joueur = 1;
+  try { joueur = Number(localStorage.getItem("squad-joueur")) || 1; } catch (e) {}
+  let boutons = 0, lx = 0, ly = 0, lt = 0, rt = 0;
+  const etat = document.getElementById("etat");
+  let envoiEnCours = false, aEnvoyer = false;
+
+  function envoyer() {
+    if (envoiEnCours) { aEnvoyer = true; return; }
+    envoiEnCours = true;
+    fetch(`/manette/etat?t=${encodeURIComponent(jeton)}&j=${joueur}`, { method: "POST", body: `${boutons},${lx},${ly},${lt},${rt}` })
+      .then((r) => { etat.textContent = r.ok ? "connecté" : "refusé"; })
+      .catch(() => { etat.textContent = "hors ligne"; })
+      .finally(() => { envoiEnCours = false; if (aEnvoyer) { aEnvoyer = false; envoyer(); } });
+  }
+  setInterval(envoyer, 1000);
+
+  function choisirJoueur(j) {
+    joueur = j;
+    try { localStorage.setItem("squad-joueur", String(j)); } catch (e) {}
+    document.querySelectorAll("header [data-j]").forEach((b) => b.classList.toggle("actif", Number(b.dataset.j) === j));
+  }
+  document.querySelectorAll("header [data-j]").forEach((b) => b.addEventListener("click", () => { choisirJoueur(Number(b.dataset.j)); envoyer(); }));
+  choisirJoueur(joueur);
+  document.getElementById("mode").addEventListener("click", (e) => {
+    const g = document.getElementById("gauche");
+    g.classList.toggle("mode-stick");
+    e.target.textContent = g.classList.contains("mode-stick") ? "Croix" : "Stick";
+    boutons &= ~15; lx = ly = 0; envoyer();
+  });
+
+  // Chaque doigt appuie sur le bouton qu'il touche : glisser d'un bouton à l'autre marche.
+  const doigts = new Map();
+  function sousLeDoigt(t) {
+    const el = document.elementFromPoint(t.clientX, t.clientY);
+    return el && el.closest(".b") ? el.closest(".b") : null;
+  }
+  function recalculer() {
+    let b = 0, g = 0, d = 0;
+    for (const el of doigts.values()) {
+      if (!el) continue;
+      if (el.dataset.bit) b |= Number(el.dataset.bit);
+      if (el.dataset.g === "gauche") g = 255;
+      if (el.dataset.g === "droite") d = 255;
+    }
+    document.querySelectorAll(".b").forEach((el) => el.classList.toggle("appuye", [...doigts.values()].includes(el)));
+    const avant = boutons, avantG = lt, avantD = rt;
+    boutons = (boutons & 0) | b; lt = g; rt = d;
+    if (boutons !== avant || lt !== avantG || rt !== avantD) {
+      if (boutons & ~avant && navigator.vibrate) navigator.vibrate(8);
+      envoyer();
+    }
+  }
+
+  const stick = document.getElementById("stick"), pouce = document.getElementById("pouce");
+  let doigtStick = null;
+  function bougerStick(t) {
+    const r = stick.getBoundingClientRect();
+    let x = (t.clientX - (r.left + r.width / 2)) / (r.width / 2);
+    let y = (t.clientY - (r.top + r.height / 2)) / (r.height / 2);
+    const n = Math.hypot(x, y);
+    if (n > 1) { x /= n; y /= n; }
+    lx = Math.round(x * 32767); ly = Math.round(-y * 32767);
+    pouce.style.left = `${33 + x * 33}%`; pouce.style.top = `${33 + y * 33}%`;
+    envoyer();
+  }
+
+  document.addEventListener("touchstart", (e) => {
+    e.preventDefault();
+    for (const t of e.changedTouches) {
+      if (document.getElementById("gauche").classList.contains("mode-stick") && stick.contains(document.elementFromPoint(t.clientX, t.clientY))) {
+        doigtStick = t.identifier; bougerStick(t); continue;
+      }
+      doigts.set(t.identifier, sousLeDoigt(t));
+    }
+    recalculer();
+  }, { passive: false });
+  document.addEventListener("touchmove", (e) => {
+    e.preventDefault();
+    for (const t of e.changedTouches) {
+      if (t.identifier === doigtStick) { bougerStick(t); continue; }
+      if (doigts.has(t.identifier)) doigts.set(t.identifier, sousLeDoigt(t));
+    }
+    recalculer();
+  }, { passive: false });
+  function lever(e) {
+    for (const t of e.changedTouches) {
+      if (t.identifier === doigtStick) {
+        doigtStick = null; lx = ly = 0; pouce.style.left = "33%"; pouce.style.top = "33%"; envoyer();
+      }
+      doigts.delete(t.identifier);
+    }
+    recalculer();
+  }
+  document.addEventListener("touchend", lever);
+  document.addEventListener("touchcancel", lever);
+</script>
+</body>
+</html>

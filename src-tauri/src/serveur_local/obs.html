@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>SQUAD//RETRO — overlay</title>
+<style>
+  html, body { margin: 0; background: transparent; font: 600 22px system-ui, sans-serif; color: #fff; text-shadow: 0 2px 6px rgba(0,0,0,.8); }
+  #carte { display: inline-flex; flex-direction: column; gap: 6px; padding: 14px 18px; margin: 16px; border-radius: 14px; background: rgba(16,19,31,.72); }
+  #carte[hidden] { display: none; }
+  .petit { font-size: 15px; font-weight: 500; color: #c9cee0; }
+  .joueurs { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+  .joueur { font-size: 15px; padding: 3px 10px; border-radius: 99px; background: #f2a33a; color: #1a1205; text-shadow: none; }
+  .joueur.spectateur { background: #343b58; color: #c9cee0; }
+</style>
+</head>
+<body>
+<div id="carte" hidden>
+  <div id="titre"></div>
+  <div class="petit" id="infos"></div>
+  <div class="joueurs" id="joueurs"></div>
+</div>
+<script>
+  const carte = document.getElementById("carte");
+  function duree(ms) {
+    const s = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+    return h ? `${h} h ${String(m).padStart(2, "0")}` : `${m} min`;
+  }
+  async function rafraichir() {
+    try {
+      const e = await (await fetch("/obs/etat", { cache: "no-store" })).json();
+      if (!e.partie && !e.room) { carte.hidden = true; return; }
+      carte.hidden = false;
+      document.getElementById("titre").textContent = e.partie ? e.partie.titre : e.room.titre;
+      document.getElementById("infos").textContent = e.partie ? `${e.partie.console} · ${duree(e.maintenant_ms - e.partie.debut_ms)}` : "En room, la partie va commencer";
+      const j = document.getElementById("joueurs");
+      j.replaceChildren(...((e.room && e.room.joueurs) || []).map((p) => {
+        const d = document.createElement("span");
+        d.className = "joueur" + (p.spectateur ? " spectateur" : "");
+        d.textContent = (p.port ? `J${p.port} ` : "") + p.pseudo;
+        return d;
+      }));
+    } catch (err) { /* l'appli est fermée : on réessaie */ }
+  }
+  rafraichir();
+  setInterval(rafraichir, 1000);
+</script>
+</body>
+</html>

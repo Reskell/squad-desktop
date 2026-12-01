@@ -26,10 +26,21 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 sha2 = "0.10"
 zip = { version = "4", default-features = false, features = ["deflate"] }
 tauri-plugin-global-shortcut = "2"
+# Les liens squadretro:// ouvrent l'app (et l'instance déjà ouverte reçoit le lien).
+tauri-plugin-deep-link = "2"
+tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
 # Les manettes, pour l'assistant de configuration de SQUAD//RETRO.
 gilrs = "0.11"
 # SQUAD//RETRO : le moteur du launcher rétro (bibliothèque, lancement des émulateurs).
-squad_retro = { git = "https://github.com/Reskell/Squad-retro", rev = "b8f10e3cfbf0a8281614ae52d6a0f01879844f14" }
+# Le serveur local : téléphone comme manette, overlay OBS (et son QR code).
+tiny_http = "0.12"
+qrcode = { version = "0.15", default-features = false, features = ["svg"] }
+squad_retro = { git = "https://github.com/Reskell/Squad-retro", rev = "e81c9879fc429f8ca3aa30fdfeac83ba1ebb5625" }
 
 [target.'cfg(windows)'.dependencies]
+# Les manettes Xbox virtuelles des téléphones (pilote ViGEmBus).
+vigem-client = "0.1.4"
 winreg = "0.56"
+
+[dev-dependencies]
+tempfile = "3"

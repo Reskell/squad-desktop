@@ -35,6 +35,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
 
+pub mod public;
+
 /// Ce que la personne a choisi.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ReglagesRetro {
@@ -75,6 +77,31 @@ pub struct ReglagesRetro {
     /// son propre fichier et ne part jamais vers la fenêtre).
     #[serde(default)]
     pub ra_cle: bool,
+    /// Des dossiers de jeux en plus (importés d'EmuDeck, de RetroArch…).
+    #[serde(default)]
+    pub dossiers_en_plus: Vec<public::DossierEnPlus>,
+    /// Option « partage de sauvegarde » : la sauvegarde d'un jeu passe d'un
+    /// hôte à l'autre par le dossier partagé.
+    #[serde(default)]
+    pub voyage: bool,
+    /// Le clip des 30 dernières secondes (enregistrement tournant en partie).
+    #[serde(default)]
+    pub clips: bool,
+    /// Le relais pour héberger sans ouvrir de ports (« relais.exemple.fr »).
+    #[serde(default)]
+    pub relais: Option<String>,
+    /// « fr » ou « en » (None : la langue du système).
+    #[serde(default)]
+    pub langue: Option<String>,
+    /// Mode TV : plein écran, interface agrandie, tout à la manette.
+    #[serde(default)]
+    pub mode_tv: bool,
+    /// L'id du profil invité en cours (effacé en partant).
+    #[serde(default)]
+    pub invite: Option<String>,
+    /// Les composants optionnels demandés (Sunshine, Moonlight, ffmpeg).
+    #[serde(default)]
+    pub optionnels: Vec<String>,
 }
 
 #[derive(Serialize, Clone)]
@@ -290,6 +317,8 @@ fn ecrire_json<T: Serialize>(f: &Path, v: &T) {
 impl Retro {
     pub fn charger(donnees_app: Option<PathBuf>) -> Self {
         let r = Self::charger_sans_profil(donnees_app);
+        // Un profil invité oublié (appli fermée brutalement) ne survit pas.
+        r.sortir_invite();
         r.charger_profil();
         r
     }
@@ -523,16 +552,24 @@ impl Retro {
 
     /// Scanne le dossier des jeux et les variantes installées par des mods.
     pub fn scanner(&self) -> Result<Vec<FicheVisible>, String> {
-        let dossier = self.reglages().dossier_jeux.ok_or_else(|| "Choisis d'abord le dossier de tes jeux.".to_string())?;
-        let racine = PathBuf::from(dossier);
-        if !racine.is_dir() {
+        let reglages = self.reglages();
+        let en_plus = reglages.dossiers_en_plus.clone();
+        let racine = match reglages.dossier_jeux {
+            Some(d) => PathBuf::from(d),
+            None if !en_plus.is_empty() => self.donnees.join("jeux"),
+            None => return Err("Choisis d'abord le dossier de tes jeux.".to_string()),
+        };
+        if !racine.is_dir() && en_plus.is_empty() {
             return Err(format!("Le dossier {} est introuvable.", racine.display()));
         }
         let bases = bibliotheque::charger_bases(&racine.join("dats"));
         let options = Options { bases: &bases, ordre: &ORDRE_PAR_DEFAUT };
         let mut biblio = Bibliotheque::scanner(&racine, &options);
-        let variantes = Bibliotheque::scanner(&self.donnees.join("variantes"), &options);
-        for f in variantes.fiches {
+        let mut ajouts = Bibliotheque::scanner(&self.donnees.join("variantes"), &options).fiches;
+        for d in &en_plus {
+            ajouts.extend(bibliotheque::scanner_console(d.console, Path::new(&d.chemin), &options));
+        }
+        for f in ajouts {
             match biblio.fiches.iter_mut().find(|x| x.console == f.console && x.titre.eq_ignore_ascii_case(&f.titre)) {
                 Some(x) => x.variantes.extend(f.variantes),
                 None => biblio.fiches.push(f),
@@ -655,6 +692,10 @@ impl Retro {
             .unwrap_or_default();
         let perso = self.fiches_perso.lock().unwrap().get(&cle_jeu(console, &titre)).cloned().unwrap_or_default();
         let profil = self.profil(console).avec_options(&options).avec_reglages(&perso.reglages);
+        // Sauvegarde voyageuse : on récupère la plus récente de la bande.
+        if let Some(Err(e)) = self.voyager(console, &titre, &variante.chemin) {
+            self.noter_erreur(&format!("Sauvegarde partagée non récupérée : {e}"));
+        }
         lancement::preparer(console, &ou, &profil, session.as_ref())
             .map_err(|e| format!("Impossible d'écrire la config de {} : {e}", console.nom()))?;
         self.ecrire_codes(console, &variante.chemin, &perso)
@@ -677,6 +718,7 @@ impl Retro {
         });
         self.ecrire_historique();
         *self.en_cours.lock().unwrap() = Some((console, titre.clone(), debut));
+        self.demarrer_tampon();
         if let Some(app) = &app {
             let _ = app.emit("retro-partie", serde_json::json!({ "titre": titre, "en_cours": true }));
             // Le site annonce « en jeu » à la bande.
@@ -691,6 +733,10 @@ impl Retro {
             moi.historique.lock().unwrap().terminer(&chemin_partie, fin);
             moi.ecrire_historique();
             *moi.en_cours.lock().unwrap() = None;
+            moi.arreter_tampon();
+            if let Some(Err(e)) = moi.voyager(console, &titre, &chemin_partie) {
+                moi.noter_erreur(&format!("Sauvegarde partagée non déposée : {e}"));
+            }
             if moi.reglages().dossier_synchro.is_some() {
                 let _ = moi.synchroniser();
             }
@@ -1137,6 +1183,8 @@ impl Retro {
         actions.sort_by_key(|a| match a {
             Action::Installer { nom, .. } | Action::MettreAJour { nom, .. } => (nom != "retroarch", nom.clone()),
         });
+        // Sunshine, Moonlight, ffmpeg : seulement si la personne s'en sert.
+        actions.retain(|a| matches!(a, Action::Installer { nom, .. } | Action::MettreAJour { nom, .. } if self.a_installer(nom)));
         // Avec un RetroArch personnel, on n'installe pas celui de SQUAD.
         if self.reglages().retroarch.is_some() {
             actions.retain(|a| !matches!(a, Action::Installer { nom, .. } | Action::MettreAJour { nom, .. } if nom == "retroarch"));
@@ -1281,10 +1329,7 @@ impl Retro {
 
     fn place(&self, chemin: &str) -> Result<(Console, String, Place), String> {
         let (console, titre, v) = self.trouver(chemin)?;
-        let sha1 = match v.empreintes {
-            Some(e) => e.sha1,
-            None => squad_retro::installation::sha256(&fs::read(&v.chemin).map_err(|e| e.to_string())?),
-        };
+        let sha1 = Self::empreinte(&v)?;
         Ok((
             console,
             titre,
@@ -1302,7 +1347,7 @@ impl Retro {
             _ => netplay::PORT_RETROARCH,
         };
         let id = format!("{:x}", room_reseau::maintenant_ms());
-        let room = Room::nouvelle(&id, console, &titre, place, max, mot_de_passe.is_some());
+        let room = Room::nouvelle(&id, console, &titre, place.clone(), max, mot_de_passe.is_some());
         let room_initiale = room.clone();
         let session = Session { role: Role::Heberger { port: port_jeu }, pseudo: self.pseudo(), mot_de_passe: mot_de_passe.clone(), relais: None, port_manette: Some(1), spectateur: false };
         *self.prevue.lock().unwrap() = Some((chemin.to_string(), session));
@@ -1312,7 +1357,16 @@ impl Retro {
             moi.sur_room(&app2, room, dans);
         })?;
         *self.serveur.lock().unwrap() = Some(serveur.clone());
-        let lien = Invitation { room: id, console, titre, adresse, port: room_reseau::PORT_ROOM, privee: self.prevue_privee() }.lien();
+        // Avec un relais, personne n'a de port à ouvrir (la partie RetroArch y passe aussi).
+        let jeu_par_relais = matches!(console.moteur(), squad_retro::Moteur::Retroarch { .. }).then_some(port_jeu);
+        let relais = match self.ouvrir_relais(&id, jeu_par_relais) {
+            Ok(r) => r,
+            Err(e) => {
+                self.quitter_room();
+                return Err(e);
+            }
+        };
+        let lien = Invitation { room: id, console, titre, adresse, port: room_reseau::PORT_ROOM, privee: self.prevue_privee(), sha1: Some(place.sha1.clone()), relais }.lien();
         *self.room_ouverte.lock().unwrap() = Some((lien.clone(), room_initiale));
         serveur.diffuser();
         let _ = app.emit("retro-room-ouverte", ());
@@ -1326,7 +1380,7 @@ impl Retro {
     /// Rejoint une room avec un lien d'invitation, pour la version du jeu choisie.
     pub fn rejoindre(self: &Arc<Self>, app: AppHandle, lien: &str, chemin: &str, mot_de_passe: Option<String>, spectateur: bool) -> Result<(), String> {
         self.quitter_room();
-        let inv = Invitation::lire(lien.trim())?;
+        let inv = Invitation::lire_partout(lien)?;
         let (console, _, mut place) = self.place(chemin)?;
         sans_jeu_en_ligne(console)?;
         place.spectateur = spectateur;
@@ -1337,8 +1391,13 @@ impl Retro {
             squad_retro::Moteur::Dolphin => netplay::PORT_DOLPHIN,
             _ => netplay::PORT_RETROARCH,
         };
+        // Par le relais, RetroArch se connecte à une passerelle locale.
+        let (adresse_jeu, port_jeu) = match (&inv.relais, console.moteur()) {
+            (Some(r), squad_retro::Moteur::Retroarch { .. }) => ("127.0.0.1".to_string(), self.passerelle_jeu(r, &inv.room)?),
+            _ => (inv.adresse.clone(), port_jeu),
+        };
         let session = Session {
-            role: Role::Rejoindre { adresse: inv.adresse.clone(), port: port_jeu },
+            role: Role::Rejoindre { adresse: adresse_jeu, port: port_jeu },
             pseudo: self.pseudo(),
             mot_de_passe: mot_de_passe.clone(),
             relais: None,
@@ -1347,12 +1406,16 @@ impl Retro {
         };
         *self.prevue.lock().unwrap() = Some((chemin.to_string(), session));
         let moi = self.clone();
-        let client = ClientRoom::rejoindre(&inv.adresse, inv.port, place, mot_de_passe, move |n| match n {
+        let sur_nouvelle = move |n| match n {
             Nouvelle::Room { room, dans_ms } => moi.sur_room(&app, &room, dans_ms),
             Nouvelle::Refus { raison } => {
                 let _ = app.emit("retro-room-refus", raison);
             }
-        })?;
+        };
+        let client = match &inv.relais {
+            Some(r) => ClientRoom::rejoindre_par_relais(r, &inv.room, place, mot_de_passe, sur_nouvelle)?,
+            None => ClientRoom::rejoindre(&inv.adresse, inv.port, place, mot_de_passe, sur_nouvelle)?,
+        };
         *self.client.lock().unwrap() = Some(client);
         Ok(())
     }
@@ -1361,6 +1424,7 @@ impl Retro {
     /// lance chez chacun à la fin du compte à rebours.
     fn sur_room(self: &Arc<Self>, app: &AppHandle, room: &Room, dans_ms: Option<u64>) {
         self.noter_croises(room);
+        public::noter_room(room);
         if room.hote == self.pseudo() && self.serveur.lock().unwrap().is_some() {
             let mut ouverte = self.room_ouverte.lock().unwrap();
             if let Some((_, r)) = ouverte.as_mut() {
@@ -1460,6 +1524,7 @@ impl Retro {
             c.quitter();
         }
         *self.prevue.lock().unwrap() = None;
+        public::fermer_relais();
     }
 
     pub fn noter_manettes(&self, noms: Vec<String>) {
@@ -1542,9 +1607,16 @@ pub fn demarrer_manettes(app: &AppHandle) {
         let noter = |g: &gilrs::Gilrs, app: &AppHandle| {
             let noms = g.gamepads().map(|(_, p)| p.name().to_string()).collect();
             app.state::<Arc<Retro>>().noter_manettes(noms);
+            public::noter_batteries(g);
         };
         noter(&gilrs, &app);
+        let mut tours: u32 = 0;
         loop {
+            // Les batteries baissent doucement : un relevé toutes les 30 s suffit.
+            tours = tours.wrapping_add(1);
+            if tours.is_multiple_of(3750) {
+                public::noter_batteries(&gilrs);
+            }
             while let Some(gilrs::Event { id, event, .. }) = gilrs.next_event() {
                 let (bouton, appuye) = match event {
                     gilrs::EventType::ButtonPressed(b, _) => (b, true),

@@ -39,6 +39,11 @@
     "createUpdaterArtifacts": true
   },
   "plugins": {
+    "deep-link": {
+      "desktop": {
+        "schemes": ["squadretro"]
+      }
+    },
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDI2Qjk2MUNFMTE1Q0Y2OTcKUldTWDlsd1J6bUc1SnJaZHBqdkd0N0dpY093MnAxS0NweTN3bDlUS0ZKVlNMMmRMaldEZ1phcWkK",
       "endpoints": [
