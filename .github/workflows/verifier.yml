@@ -29,7 +29,10 @@ jobs:
           workspaces: src-tauri
       - name: Compiler
         run: cargo build --locked
-      - name: Tests
-        run: cargo test --locked
+      # Les tests sont compilés ici mais lancés sous Linux : sous Windows, un
+      # exécutable de test Tauri sans manifeste d'application s'arrête au
+      # démarrage (STATUS_ENTRYPOINT_NOT_FOUND, comctl32).
+      - name: Tests (compilation)
+        run: cargo test --locked --no-run
       - name: Clippy (avertissements du code Windows)
         run: cargo clippy --locked --all-targets
