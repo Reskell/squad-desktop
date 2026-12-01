@@ -1486,6 +1486,7 @@ pub fn run() {
             retro_commandes::retro_sortir_invite,
             retro_commandes::retro_serveur_local,
             retro_commandes::retro_plein_ecran,
+            retro_commandes::retro_ouvrir_dossier_jeux,
             retro_commandes::retro_cles_switch,
             retro_commandes::retro_etat_switch,
             retro_commandes::retro_ouvrir_nextendo,

@@ -551,6 +551,18 @@ impl Retro {
         Command::new(&exe).args(diffusion::arguments_reception(&hote)).spawn().map(|_| ()).map_err(|e| format!("Moonlight ne démarre pas : {e}"))
     }
 
+    /// Le dossier des jeux d'une console (créé s'il manque), ou le dossier
+    /// des jeux tout entier.
+    pub fn dossier_jeux_de(&self, console: Option<Console>) -> Result<PathBuf, String> {
+        let racine = self.racine_jeux()?;
+        let d = match console {
+            Some(c) => racine.join(c.dossier()),
+            None => racine,
+        };
+        fs::create_dir_all(&d).map_err(|e| e.to_string())?;
+        Ok(d)
+    }
+
     // ----- Switch (Nextendo) -----
 
     /// Copie les clés de sa Switch (prod.keys) dans Nextendo.

@@ -116,6 +116,7 @@ window.traduction = (() => {
     "Installe d'abord les émulateurs (bouton ci-dessus).": "Install the emulators first (button above).", "Il manque les clés de ta Switch (prod.keys).": "Your Switch keys (prod.keys) are missing.",
     "Il manque le firmware : ouvre Nextendo, puis Outils > Installer un firmware.": "The firmware is missing: open Nextendo, then Tools > Install firmware.",
     "Pour jouer en ligne : dans Nextendo, Actions > Nextendo Network sign-in avec ton compte nextendo.network, puis le mode en ligne du jeu. La manette se règle une fois dans Nextendo.": "To play online: in Nextendo, Actions > Nextendo Network sign-in with your nextendo.network account, then the game's online mode. Set up your controller once in Nextendo.",
+    "📁 Mes jeux": "📁 My games", "📁 Dossier des jeux": "📁 Games folder", "Ouvre le dossier de tes jeux (celui de la console affichée)": "Opens your games folder (the shown console's)", "Ouvre le dossier où ranger les jeux de cette console": "Opens the folder for this console's games",
     "Astuce : Ta partie est sauvegardée en quittant : tu reprendras au même endroit.": "Tip: your game is saved when you quit: you'll pick up where you left off.",
   };
   const MOTIFS = [

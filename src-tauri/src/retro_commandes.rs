@@ -207,6 +207,13 @@ pub fn retro_diffusion_recevoir(retro: EtatRetro<'_>, hote: String) -> Result<()
     retro.diffusion_recevoir(&hote)
 }
 
+/// Ouvre le dossier des jeux (d'une console, ou tout entier) dans l'explorateur.
+#[tauri::command]
+pub fn retro_ouvrir_dossier_jeux(retro: EtatRetro<'_>, console: Option<Console>) -> Result<(), String> {
+    let d = retro.dossier_jeux_de(console)?;
+    tauri_plugin_opener::open_path(&d, None::<&str>).map_err(|e| e.to_string())
+}
+
 // ----- Switch -----
 
 #[tauri::command]
@@ -259,7 +266,8 @@ pub fn retro_plein_ecran(app: AppHandle, actif: bool) -> Result<(), String> {
 
 /// Les commandes de ce module, pour build.rs et la capacité de la fenêtre.
 #[cfg(test)]
-pub const NOMS: [&str; 36] = [
+pub const NOMS: [&str; 37] = [
+    "retro_ouvrir_dossier_jeux",
     "retro_cles_switch",
     "retro_etat_switch",
     "retro_ouvrir_nextendo",

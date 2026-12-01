@@ -202,6 +202,7 @@
       <option value="1">Au hasard : tous</option><option value="2">2 joueurs et +</option><option value="4">4 joueurs</option>
     </select>
     <button class="b" id="hasard">🎲 Au hasard</button>
+    <button class="b" id="dossierJeux" title="Ouvre le dossier de tes jeux (celui de la console affichée)">📁 Mes jeux</button>
     <button class="b" id="scanner">Rescanner</button>
     <span id="heure"></span>
     <button id="moi" title="Changer de profil"></button>
@@ -596,6 +597,7 @@ $("#hasard").onclick = async () => {
   dire(`Et pourquoi pas… ${f.titre} ?`, "ok"); ouvrirFiche(f);
 };
 $("#scanner").onclick = () => scanner();
+$("#dossierJeux").onclick = () => essayer(() => invoke("retro_ouvrir_dossier_jeux", { console: vue === "console" ? consoleActive : null })).catch(() => {});
 
 async function accueil(v) {
   const pas_pretes = etat.consoles.filter((c) => c.manques.length && c.installable);
@@ -719,6 +721,7 @@ function vueConsole(v) {
   const c = etat.consoles.find((x) => x.console === consoleActive);
   const liste = fiches.filter((f) => f.console === consoleActive);
   v.append(el("div", { class: "ligne" }, el("h2", { style: "margin:0;flex:1" }, c.nom),
+    el("button", { class: "b", title: "Ouvre le dossier où ranger les jeux de cette console", onclick: () => essayer(() => invoke("retro_ouvrir_dossier_jeux", { console: c.console })).catch(() => {}) }, "📁 Dossier des jeux"),
     el("button", { class: "b", onclick: () => ouvrirAssistant(c.console) }, c.configuree ? "Reconfigurer la manette" : "Configurer (première fois)")));
   for (const m of c.manques) v.append(el("div", { class: "carte", style: "margin:8px 0;color:var(--attention)" }, m,
     c.installable ? el("button", { class: "b", style: "margin-left:10px", onclick: () => aller("installation") }, "Installer") : el("button", { class: "b", style: "margin-left:10px", onclick: () => invoke("retro_ouvrir_bios") }, "Ouvrir le dossier BIOS")));

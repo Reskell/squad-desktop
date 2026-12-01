@@ -102,6 +102,7 @@ fn main() {
                 "retro_sortir_invite",
                 "retro_serveur_local",
                 "retro_plein_ecran",
+                "retro_ouvrir_dossier_jeux",
                 "retro_cles_switch",
                 "retro_etat_switch",
                 "retro_ouvrir_nextendo",
