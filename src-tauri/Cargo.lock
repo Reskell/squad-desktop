@@ -3779,7 +3779,7 @@ dependencies = [
 [[package]]
 name = "squad_retro"
 version = "0.1.0"
-source = "git+https://github.com/Reskell/Squad-retro?rev=fb21252e6dcded87db7bf7831119583d726bb374#fb21252e6dcded87db7bf7831119583d726bb374"
+source = "git+https://github.com/Reskell/Squad-retro?rev=b8f10e3cfbf0a8281614ae52d6a0f01879844f14#b8f10e3cfbf0a8281614ae52d6a0f01879844f14"
 dependencies = [
  "crc32fast",
  "quick-xml 0.37.5",

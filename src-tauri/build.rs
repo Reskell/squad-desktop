@@ -69,6 +69,8 @@ fn main() {
                 "retro_choisir_compte",
                 "retro_choisir_theme",
                 "retro_croises",
+                "retro_ra_classement_reglages",
+                "retro_ra_classement",
                 "retro_connexion_ra",
                 "retro_reglage_ra",
                 "retro_choisir_synchro",

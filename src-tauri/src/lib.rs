@@ -413,6 +413,17 @@ async fn retro_connexion_ra(app: AppHandle, utilisateur: String, mot_de_passe: S
 }
 
 #[tauri::command]
+fn retro_ra_classement_reglages(retro: EtatRetro<'_>, cle: Option<String>, bande: Vec<String>) -> Result<(), String> {
+    retro.reglages_classement_ra(cle, bande)
+}
+
+#[tauri::command]
+async fn retro_ra_classement(app: AppHandle) -> Result<Vec<squad_retro::succes::Joueur>, String> {
+    let retro = app.state::<std::sync::Arc<retro::Retro>>().inner().clone();
+    retro.classement_ra().await
+}
+
+#[tauri::command]
 fn retro_reglage_ra(retro: EtatRetro<'_>, hardcore: Option<bool>, deconnecter: bool) {
     retro.reglage_ra(hardcore, deconnecter)
 }
@@ -1378,6 +1389,8 @@ pub fn run() {
             retro_choisir_compte,
             retro_choisir_theme,
             retro_croises,
+            retro_ra_classement_reglages,
+            retro_ra_classement,
             retro_connexion_ra,
             retro_reglage_ra,
             retro_choisir_synchro,

@@ -562,6 +562,18 @@ async function vueStats(v) {
     v.append(el("div", { class: "grille" }, st.top.map(([c, t, s], i) => el("div", { class: "jeu" }, el("b", {}, `${i + 1}.`), el("div", { class: "titre" }, t, el("small", {}, nomConsole(c))), el("span", { class: "badge" }, heures(s))))));
   }
   if (!st.sessions) v.append(el("div", { class: "vide" }, "Lance un jeu : ton profil se remplira tout seul."));
+  if (etat.reglages.ra_cle) {
+    v.append(el("h3", {}, "RetroAchievements — la bande"));
+    const zone = el("div", { class: "grille" }, el("small", { style: "color:var(--gris)" }, "Chargement du classement…"));
+    v.append(zone);
+    invoke("retro_ra_classement").then((liste) => {
+      zone.replaceChildren(...liste.map((j, i) => el("div", { class: "jeu" }, el("b", {}, `${i + 1}.`),
+        el("div", { class: "titre" }, j.utilisateur, el("small", {}, j.recents.length ? `Dernier : ${j.recents[0].titre} (${j.recents[0].jeu})` : "Aucun succès cette semaine")),
+        el("span", { style: "display:flex;gap:4px" }, j.recents.slice(0, 5).map((x) => x.badge ? el("img", { src: x.badge, alt: x.titre, title: `${x.titre} — ${x.jeu}`, width: 28, height: 28, style: "border-radius:6px" }) : null)),
+        el("span", { class: "badge ok" }, `${j.points} pts`), j.points_soft ? el("span", { class: "badge" }, `${j.points_soft} pts normaux`) : null)));
+      if (!liste.length) zone.replaceChildren(el("small", { style: "color:var(--gris)" }, "Aucun joueur trouvé : vérifie les pseudos."));
+    }).catch((e) => zone.replaceChildren(el("small", { style: "color:var(--erreur)" }, String(e))));
+  }
 }
 
 let resultats = [];
@@ -1057,6 +1069,15 @@ async function reglages(v) {
       p.append(el("p", { style: "color:var(--gris)" }, "Crée un compte gratuit sur retroachievements.org, puis connecte-le ici : les succès marcheront sur toutes les consoles compatibles."),
         el("div", { class: "ligne" }, u, m, el("button", { class: "p", onclick: () => essayer(async () => { const n = await invoke("retro_connexion_ra", { utilisateur: u.value, motDePasse: m.value, hardcore: false }); m.value = ""; await rafraichir(); dessiner(); return n; }, (n) => `Connecté à RetroAchievements : ${n}.`).catch(() => {}) }, "Se connecter")));
     }
+    titre("Classement de la bande");
+    const cle = el("input", { type: "password", placeholder: r.ra_cle ? "Clé enregistrée (laisser vide pour la garder)" : "Ta clé d'API web (retroachievements.org > Réglages)", style: "flex:1" });
+    const bande = el("input", { value: (r.ra_bande || []).join(", "), placeholder: "Pseudos RetroAchievements des potes, séparés par des virgules", style: "flex:1" });
+    p.append(el("p", { style: "color:var(--gris)" }, "La clé reste sur ce PC, dans son propre fichier : elle n'est jamais envoyée ailleurs qu'à RetroAchievements."),
+      el("div", { class: "ligne" }, el("label", {}, "Clé d'API web"), cle), el("div", { class: "ligne" }, el("label", {}, "La bande"), bande),
+      el("div", { class: "ligne" }, el("button", { class: "p", onclick: () => essayer(async () => {
+        await invoke("retro_ra_classement_reglages", { cle: cle.value.trim() ? cle.value : null, bande: bande.value.split(",") }); cle.value = ""; await rafraichir();
+      }, "Classement enregistré : il apparaît dans « Mon profil rétro ».").catch(() => {}) }, "Enregistrer"),
+        r.ra_cle ? el("button", { class: "b", onclick: () => essayer(async () => { await invoke("retro_ra_classement_reglages", { cle: "", bande: r.ra_bande || [] }); await rafraichir(); dessiner(); }, "Clé effacée de ce PC.").catch(() => {}) }, "Effacer la clé") : null));
   } else if (panneauReglages === "sauvegarde") {
     titre("Synchronisation (NAS, cloud)");
     p.append(el("p", { style: "color:var(--gris)" }, "Choisis un dossier partagé : un dossier de ton NAS, Google Drive, OneDrive ou Dropbox. Tes sauvegardes s'y copient après chaque partie, et reviennent sur tes autres PC. Le plus récent gagne ; rien n'est jamais effacé."),

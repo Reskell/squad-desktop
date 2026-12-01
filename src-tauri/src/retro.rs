@@ -68,6 +68,13 @@ pub struct ReglagesRetro {
     /// Le compte RetroAchievements (jeton seulement, jamais le mot de passe).
     #[serde(default)]
     pub retroachievements: Option<squad_retro::succes::CompteRa>,
+    /// Les pseudos RetroAchievements de la bande, pour le classement.
+    #[serde(default)]
+    pub ra_bande: Vec<String>,
+    /// Vrai si une clé d'API web est enregistrée (la clé elle-même reste dans
+    /// son propre fichier et ne part jamais vers la fenêtre).
+    #[serde(default)]
+    pub ra_cle: bool,
 }
 
 #[derive(Serialize, Clone)]
@@ -800,6 +807,69 @@ impl Retro {
                 c.hardcore = h;
             }
         });
+    }
+
+    /// La clé d'API web RetroAchievements, dans son propre fichier sur ce PC.
+    fn fichier_cle_ra(&self) -> PathBuf {
+        self.donnees.join("ra-cle.txt")
+    }
+
+    /// Enregistre (ou efface) la clé et la liste des pseudos de la bande.
+    pub fn reglages_classement_ra(&self, cle: Option<String>, bande: Vec<String>) -> Result<(), String> {
+        if let Some(c) = cle {
+            let c: String = c.trim().chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+            if c.is_empty() {
+                let _ = fs::remove_file(self.fichier_cle_ra());
+            } else {
+                fs::write(self.fichier_cle_ra(), &c).map_err(|e| e.to_string())?;
+            }
+        }
+        let mut bande: Vec<String> = bande
+            .iter()
+            .map(|b| b.trim().chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_').take(30).collect::<String>())
+            .filter(|b| !b.is_empty())
+            .collect();
+        bande.dedup();
+        bande.truncate(20);
+        let cle = self.fichier_cle_ra().is_file();
+        self.modifier(|r| {
+            r.ra_bande = bande;
+            r.ra_cle = cle;
+        });
+        Ok(())
+    }
+
+    /// Le classement de la bande : soi-même plus les pseudos listés.
+    pub async fn classement_ra(&self) -> Result<Vec<squad_retro::succes::Joueur>, String> {
+        use squad_retro::succes;
+        let cle = fs::read_to_string(self.fichier_cle_ra()).map_err(|_| "Ajoute d'abord ta clé d'API web RetroAchievements.".to_string())?;
+        let r = self.reglages();
+        let mut noms: Vec<String> = r.retroachievements.iter().map(|c| c.utilisateur.clone()).collect();
+        for b in r.ra_bande {
+            if !noms.iter().any(|n| n.eq_ignore_ascii_case(&b)) {
+                noms.push(b);
+            }
+        }
+        if noms.is_empty() {
+            return Err("Connecte ton compte ou ajoute les pseudos de la bande.".into());
+        }
+        let client = reqwest::Client::new();
+        let lire = |url: String| {
+            let client = client.clone();
+            async move {
+                client.get(url).header("User-Agent", "SQUAD-RETRO/1.0").send().await.ok()?.text().await.ok()
+            }
+        };
+        let mut joueurs = Vec::new();
+        for n in noms {
+            let Some(points) = lire(succes::url_points(&n, cle.trim())).await else {
+                return Err("RetroAchievements ne répond pas. Vérifie ta connexion.".into());
+            };
+            let Ok((points, points_soft)) = succes::lire_points(&points) else { continue };
+            let recents = lire(succes::url_recents(&n, cle.trim(), 7)).await.map(|t| succes::lire_recents(&t)).unwrap_or_default();
+            joueurs.push(succes::Joueur { utilisateur: n, points, points_soft, recents });
+        }
+        Ok(succes::classer(joueurs))
     }
 
     // ----- Sauvegardes synchronisées (NAS, cloud) -----
