@@ -17,6 +17,7 @@
   body { margin:0; color:var(--texte); font:14px/1.45 system-ui,"Segoe UI",sans-serif; display:grid; grid-template-columns:230px 1fr; height:100vh; overflow:hidden;
     background:var(--fond); background-image:radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--accent) 14%, transparent) 1px, transparent 0); background-size:26px 26px; animation:defile 60s linear infinite; }
   body.calme { animation:none; }
+  body.tv { zoom:1.3; }
   @keyframes defile { to { background-position:260px 260px; } }
   @media (prefers-reduced-motion: reduce) { body { animation:none; } }
   aside { border-right:1px solid var(--bord); padding:18px 10px; display:flex; flex-direction:column; gap:2px; overflow:auto; background:color-mix(in srgb, var(--fond) 85%, transparent); }
@@ -80,7 +81,7 @@
   .tuile { position:relative; border:0; border-radius:18px; padding:16px; min-height:104px; text-align:left; cursor:pointer; color:#fff; font:inherit; display:flex; flex-direction:column; justify-content:space-between;
     background:linear-gradient(145deg, var(--c, var(--accent)), color-mix(in srgb, var(--c, var(--accent)) 55%, #000)); box-shadow:0 6px 16px rgba(0,0,0,.25); transition:transform .12s; }
   .tuile:hover, .tuile:focus-visible { transform:translateY(-3px); }
-  .tuile b { font-size:17px; }
+  .tuile b { font-size:17px; overflow-wrap:anywhere; }
   .tuile small { opacity:.85; }
   .tuile .icone { position:absolute; right:12px; top:10px; opacity:.9; }
   .tuile.neutre { --c:var(--carte2); color:var(--texte); box-shadow:none; border:1px solid var(--bord); }
@@ -210,6 +211,7 @@
 </main>
 <div class="voile" id="voile" hidden><div class="boite" id="boite"></div></div>
 <div id="veille" hidden></div>
+<script src="retro-en.js"></script>
 <script>
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
@@ -365,13 +367,14 @@ function ouvrirFiche(f, onglet = "jouer") {
     catch (e) { dire(String(e), "erreur"); son("erreur"); return false; }
   };
   const etoile = el("button", { class: "b etoile" + (perso.favori ? " on" : ""), title: "Favori épinglé en haut de l'accueil", onclick: async () => { perso.favori = !perso.favori; etoile.classList.toggle("on", perso.favori); await sauver(perso.favori ? "Épinglé en haut de l'accueil." : "Retiré des favoris."); } }, "★");
-  const onglets = [["jouer", "Jouer"], ["fiche", "Ma fiche"], ["reglages", "Réglages du jeu"], ["codes", "Codes"], ["commandes", "Commandes"]];
+  const onglets = [["jouer", "Jouer"], ["fiche", "Ma fiche"], ["reglages", "Réglages du jeu"], ["codes", "Codes"], ["commandes", "Commandes"], ["carnet", "Carnet"]];
   const barre = el("div", { class: "onglets" });
   function montrer(o) {
     onglet = o;
     barre.replaceChildren(...onglets.map(([id, nom]) => el("button", { class: "b" + (id === o ? " actif" : ""), onclick: () => { son("deplacer"); montrer(id); } }, nom)));
     zone.replaceChildren();
     if (o === "jouer") zone.append(ligneJeu(f));
+    if (o === "carnet") ongletCarnet(f, zone);
     if (o === "fiche") {
       zone.append(el("div", { class: "ligne statuts" }, STATUTS.map(([id, nom]) => el("button", { class: "b" + (perso.statut === id ? " actif" : ""), onclick: async () => { perso.statut = perso.statut === id ? null : id; await sauver(); montrer("fiche"); } }, nom))));
       const etiq = el("input", { value: perso.etiquettes.join(", "), placeholder: "coop, soirée, nostalgie…", style: "flex:1" });
@@ -398,7 +401,8 @@ function ouvrirFiche(f, onglet = "jouer") {
         triple("vibration", "Vibration"),
         el("div", { class: "ligne" }, el("label", {}, "Volume"), vol, lv),
         el("div", { class: "ligne" }, el("button", { class: "p", onclick: () => sauver("Réglages du jeu enregistrés : ils s'appliquent au prochain lancement.") }, "Enregistrer"),
-          el("button", { class: "b", onclick: async () => { perso.reglages = {}; await sauver("Réglages remis comme la console."); montrer("reglages"); } }, "Remettre comme la console"))].filter(Boolean));
+          el("button", { class: "b", onclick: async () => { perso.reglages = {}; await sauver("Réglages remis comme la console."); montrer("reglages"); } }, "Remettre comme la console")),
+        blocCommunaute(f, perso, sauver, montrer)].filter(Boolean));
       // Le menu d'options standard, si cette version est un mod.
       const vchoisie = f.variantes.find((x) => x.mod_installe);
       if (vchoisie) invoke("retro_options_mod", { chemin: vchoisie.chemin }).then((m) => {
@@ -442,6 +446,8 @@ function ouvrirFiche(f, onglet = "jouer") {
 
 // ---------- Profils : « Qui joue ? » ----------
 function ecranProfils() {
+  // Quitter le profil invité l'efface (ses parties ne restent pas).
+  if (etat.reglages.invite) { invoke("retro_sortir_invite").then(rafraichir).then(ecranProfils); return; }
   const liste = etat.comptes.liste;
   if (!liste.length) return ecranCreateur(null, true);
   $("#voile").dataset.bloque = "1";
@@ -449,7 +455,8 @@ function ecranProfils() {
     el("div", { class: "profils" },
       liste.map((c) => el("button", { class: "profil", onclick: () => entrer(c.id) }, el("span", { class: "rond" }, avatar(c.avatar, 86)), el("b", {}, c.pseudo),
         el("small", { onclick: (e) => { e.stopPropagation(); ecranCreateur(c, false); } }, "Modifier"))),
-      liste.length < 12 ? el("button", { class: "profil", onclick: () => ecranCreateur(null, false) }, el("span", { class: "rond" }, el("span", { class: "plus" }, "+")), el("b", {}, "Nouveau profil")) : null)));
+      liste.length < 12 ? el("button", { class: "profil", onclick: () => ecranCreateur(null, false) }, el("span", { class: "rond" }, el("span", { class: "plus" }, "+")), el("b", {}, "Nouveau profil")) : null),
+    el("div", { class: "ligne", style: "justify-content:center" }, el("button", { class: "b", title: "Un profil temporaire pour un pote de passage : il s'efface en partant", onclick: async () => { const c = await essayer(() => invoke("retro_entrer_invite")).catch(() => null); if (c) entrer(c.id); } }, "Jouer en invité"))));
 }
 async function entrer(id) {
   await essayer(() => invoke("retro_choisir_compte", { id })).catch(() => {});
@@ -908,6 +915,8 @@ async function terminerAssistant() {
 // ---------- Room et netplay ----------
 let roomJeu = null, lienRoom = null, compte = null, lienAttendu = null;
 // Une invitation reçue (depuis le site, la plaza…) : on ouvre « Jouer en ligne » dessus.
+// Le lien à partager : une page web qui ouvre l'appli, ou propose de l'installer.
+const lienWeb = (lien) => `https://reskell.github.io/Squad-retro/rejoindre/#${encodeURIComponent(lien)}`;
 function rejoindreLien(lien) { fermerVoile(true); lienAttendu = lien; aller("room"); dire("Invitation reçue : choisis ta version du jeu puis clique sur Rejoindre.", "ok"); }
 listen("retro-invitation", ({ payload }) => rejoindreLien(payload));
 listen("retro-squad", () => { if (vue === "plaza") dessiner(); });
@@ -918,37 +927,59 @@ function vueRoom(v) {
   const choixJeu = () => el("select", { style: "min-width:320px", onchange: (e) => roomJeu = e.target.value },
     jeux.map(({ f, x }) => el("option", { value: x.chemin, selected: x.chemin === roomJeu }, `${f.console_nom} · ${f.titre} (${REGIONS[x.region]})${f.netplay ? " ✔" : ""}`)));
   if (!roomJeu && jeux.length) roomJeu = jeux[0].x.chemin;
-  const adresse = el("input", { placeholder: "Ton adresse (IP publique ou Tailscale)", value: memo.lire("adresse") || "" });
+  const parRelais = !!etat.reglages.relais;
+  const adresse = el("input", { placeholder: parRelais ? "Inutile : tu passes par le relais" : "Ton adresse (IP publique ou Tailscale)", value: memo.lire("adresse") || "", disabled: parRelais });
   const mdp = el("input", { placeholder: "Mot de passe (facultatif)" });
   const max = el("select", {}, [2, 3, 4, 8].map((n) => el("option", { value: n, selected: n === 4 }, `${n} joueurs max`)));
   v.append(el("div", { class: "carte" }, el("b", {}, "Héberger une partie"),
     el("div", { class: "ligne" }, el("label", {}, "Jeu"), choixJeu()),
     el("div", { class: "ligne" }, el("label", {}, "Adresse"), adresse),
     el("div", { class: "ligne" }, el("label", {}, "Room"), max, mdp),
-    el("small", {}, "Tes potes doivent pouvoir te joindre : même réseau, Tailscale, ou ports 55435-55436 ouverts sur ta box."),
-    el("div", { class: "ligne" }, el("button", { class: "p", onclick: () => essayer(async () => {
+    el("small", {}, parRelais ? `Par le relais ${etat.reglages.relais} : personne n'a de port à ouvrir.` : "Tes potes doivent pouvoir te joindre : même réseau, Tailscale, ports 55435-55436 ouverts sur ta box, ou un relais (Réglages > Jeu en ligne)."),
+    el("div", { class: "ligne" }, el("button", { class: "p", onclick: () => ouvrirRoom(false) }, "Ouvrir la room"),
+      el("button", { class: "b", title: "Ouvre la room, le salon Discord du jeu et l'annonce à la bande en une fois", onclick: () => ouvrirRoom(true) }, "Soirée en un clic"))));
+  async function ouvrirRoom(soiree) {
+    await alerteBatteries();
+    await essayer(async () => {
       memo.ecrire("adresse", adresse.value.trim());
       lienRoom = await invoke("retro_heberger", { chemin: roomJeu, max: Number(max.value), motDePasse: mdp.value, adresse: adresse.value.trim() || "127.0.0.1" });
-      await navigator.clipboard.writeText(lienRoom).catch(() => {});
-    }, "Room ouverte : le lien d'invitation est copié, colle-le sur Discord.").catch(() => {}) }, "Ouvrir la room"))));
-  const lien = el("input", { placeholder: "Colle le lien squadretro://…", style: "flex:1", value: lienAttendu || "" });
+      await navigator.clipboard.writeText(lienWeb(lienRoom)).catch(() => {});
+      if (soiree) {
+        const f = fiches.find((x) => x.variantes.some((v) => v.chemin === roomJeu));
+        if (f?.perso?.discord) await invoke("retro_ouvrir_lien", { url: f.perso.discord }).catch(() => {});
+      }
+    }, soiree ? "Soirée lancée : room ouverte, lien copié pour Discord, salon vocal ouvert, la bande la voit sur le site." : "Room ouverte : le lien d'invitation est copié, colle-le sur Discord.").catch(() => {});
+  }
+  const lien = el("input", { placeholder: "Colle le lien d'invitation", style: "flex:1", value: lienAttendu || "" });
   const mdp2 = el("input", { placeholder: "Mot de passe (si demandé)" });
   const info = el("small", { style: "color:var(--gris)" });
   lien.addEventListener("change", async () => {
     try {
-      const inv = await invoke("retro_lire_invitation", { lien: lien.value });
-      const candidat = jeux.find(({ f }) => f.console === inv.console && f.titre.toLowerCase() === inv.titre.toLowerCase());
-      if (candidat) roomJeu = candidat.x.chemin;
-      info.textContent = `${inv.titre} (${inv.console})${inv.privee ? " · mot de passe demandé" : ""}${candidat ? "" : " — tu n'as pas ce jeu dans ta bibliothèque"}`;
-      const [ms, q] = await invoke("retro_ping", { adresse: inv.adresse, port: inv.port }).catch(() => [null, "L'hôte ne répond pas"]);
-      info.textContent += ms != null ? ` · ping ${ms} ms : ${q}` : ` · ${q}`;
+      info.textContent = "Vérification de ta version du jeu…";
+      const verif = await invoke("retro_verifier_invitation", { lien: lien.value });
+      const inv = verif.invitation;
+      if (verif.mon_fichier) roomJeu = verif.mon_fichier;
+      else if (verif.autres_versions.length) roomJeu = verif.autres_versions[0];
+      const version = verif.mon_fichier ? (inv.sha1 ? " · ✔ tu as exactement la même version" : "")
+        : verif.autres_versions.length ? " · ✖ ta version est différente de celle de l'hôte : la partie se désynchroniserait" : " · ✖ tu n'as pas ce jeu dans ta bibliothèque";
+      info.textContent = `${inv.titre} (${NOMS_CONSOLES()[inv.console] || inv.console})${inv.privee ? " · mot de passe demandé" : ""}${version}`;
+      if (verif.a_installer.length) {
+        info.textContent += ` · mise à jour des émulateurs (${verif.a_installer.join(", ")})…`;
+        await invoke("retro_installer").then(rafraichir).catch((e) => { info.textContent += ` ${e}`; });
+        info.textContent = info.textContent.replace(/ · mise à jour des émulateurs[^·]*$/, " · émulateurs à jour");
+      }
+      if (inv.relais) info.textContent += " · par le relais";
+      else {
+        const [ms, q] = await invoke("retro_ping", { adresse: inv.adresse, port: inv.port }).catch(() => [null, "L'hôte ne répond pas"]);
+        info.textContent += ms != null ? ` · ping ${ms} ms : ${q}` : ` · ${q}`;
+      }
     } catch (e) { info.textContent = String(e); }
   });
   if (lienAttendu) { lienAttendu = null; setTimeout(() => lien.dispatchEvent(new Event("change")), 0); }
   v.append(el("div", { class: "carte", style: "margin-top:12px" }, el("b", {}, "Rejoindre une partie"),
     el("div", { class: "ligne" }, lien), info,
     el("div", { class: "ligne" }, el("label", {}, "Ma version du jeu"), choixJeu()),
-    el("div", { class: "ligne" }, mdp2, el("button", { class: "p", onclick: () => essayer(() => invoke("retro_rejoindre", { lien: lien.value, chemin: roomJeu, motDePasse: mdp2.value, spectateur: false }), "Connexion à la room…").catch(() => {}) }, "Rejoindre"),
+    el("div", { class: "ligne" }, mdp2, el("button", { class: "p", onclick: () => alerteBatteries().then(() => essayer(() => invoke("retro_rejoindre", { lien: lien.value, chemin: roomJeu, motDePasse: mdp2.value, spectateur: false }), "Connexion à la room…")).catch(() => {}) }, "Rejoindre"),
       el("button", { class: "b", title: "Regarder la partie sans jouer (consoles RetroArch)", onclick: () => essayer(() => invoke("retro_rejoindre", { lien: lien.value, chemin: roomJeu, motDePasse: mdp2.value, spectateur: true }), "Tu regardes la partie : tu la verras au lancement.").catch(() => {}) }, "👀 Regarder"))));
 }
 function dessinerRoom(v) {
@@ -960,7 +991,7 @@ function dessinerRoom(v) {
   const reserve = el("input", { placeholder: "Pseudo d'un pote" });
   v.append(el("div", { class: "carte" }, el("b", {}, `${room.titre} — room de ${room.hote}`),
     el("small", {}, `${room.places.length}/${room.max} joueurs${room.privee ? " · privée" : ""}${(room.reserves || []).length ? ` · places gardées pour ${room.reserves.join(", ")}` : ""}`),
-    lienRoom && hote ? el("div", { class: "ligne" }, el("code", {}, lienRoom), el("button", { class: "b", onclick: () => navigator.clipboard.writeText(lienRoom) }, "Copier le lien")) : null,
+    lienRoom && hote ? el("div", { class: "ligne" }, el("code", { style: "word-break:break-all" }, lienWeb(lienRoom)), el("button", { class: "b", onclick: () => navigator.clipboard.writeText(lienWeb(lienRoom)) }, "Copier le lien")) : null,
     el("div", { class: "places" }, room.places.map((p) => el("div", { class: "place" },
       el("span", {}, avatar(p.avatar || avatarDe(p.pseudo), 30), p.pseudo + (p.pseudo === room.hote ? " (hôte)" : "") + (p.spectateur ? " 👀 regarde" : "")),
       el("span", { style: "display:flex;gap:8px;align-items:center" },
@@ -996,7 +1027,10 @@ listen("retro-room-refus", ({ payload }) => { dire(payload, "erreur"); son("erre
 const TUILES_REGLAGES = [
   ["profil", "Profil", "Avatar, pseudo, entrée"], ["apparence", "Apparence", "Palettes, clair ou sombre"], ["son", "Son", "Sons des menus"],
   ["manettes", "Manettes", "Assistant par console"], ["maj", "Mises à jour", "Stable ou Bêta"], ["bibliotheque", "Bibliothèque", "Dossiers, doublons, compression"],
-  ["sauvegarde", "Sauvegardes", "NAS, cloud, changer de PC"], ["succes", "RetroAchievements", "Succès et mode difficile"], ["diagnostic", "Diagnostic", "Rapport en un clic"],
+  ["sauvegarde", "Sauvegardes", "NAS, cloud, changer de PC"], ["succes", "RetroAchievements", "Succès et mode difficile"],
+  ["ajouter", "Ajouter des jeux", "Ranger, importer, vérifier"], ["enligne", "Jeu en ligne", "Relais, sauvegarde partagée"], ["telephone", "Téléphone manette", "Un QR code et c'est parti"],
+  ["distance", "Coop à distance", "Wii U, DS, écran partagé"], ["clips", "Clips et stream", "30 secondes, overlay OBS"], ["langue", "Langue et TV", "Français, English, mode TV"],
+  ["diagnostic", "Diagnostic", "Rapport en un clic"],
 ];
 async function choisirTheme(changement) {
   const r = { ...etat.reglages, ...changement };
@@ -1089,6 +1123,12 @@ async function reglages(v) {
     p.append(el("div", { class: "ligne" },
       el("button", { class: "b", onclick: () => essayer(() => invoke("retro_exporter"), (c) => c ? `Sauvegarde écrite : ${c}` : "Annulé.") }, "Exporter tout (changer de PC)"),
       el("button", { class: "b", onclick: () => essayer(async () => { const n = await invoke("retro_restaurer"); await rafraichir(); return n; }, (n) => n == null ? "Annulé." : `${n} fichiers restaurés.`) }, "Restaurer…")));
+  } else if (panneauReglages === "ajouter") { await panneauAjouter(p, titre);
+  } else if (panneauReglages === "enligne") { await panneauEnLigne(p, titre);
+  } else if (panneauReglages === "telephone") { await panneauTelephone(p, titre);
+  } else if (panneauReglages === "distance") { await panneauDistance(p, titre);
+  } else if (panneauReglages === "clips") { await panneauClips(p, titre);
+  } else if (panneauReglages === "langue") { await panneauLangue(p, titre);
   } else if (panneauReglages === "diagnostic") {
     titre("Diagnostic");
     const rapport = el("pre", {}, await invoke("retro_diagnostic"));
@@ -1151,8 +1191,221 @@ listen("retro-partie", ({ payload }) => {
 });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") fermerVoile(); });
 
+
+// ---------- Version publique : ajouter des jeux, jouer à distance, clips… ----------
+const NOMS_CONSOLES = () => Object.fromEntries((etat?.consoles || []).map((c) => [c.console, c.nom]));
+const choixConsole = (attrs = {}, vide = null) => el("select", attrs, vide ? el("option", { value: "" }, vide) : null,
+  consolesTriees().map((c) => el("option", { value: c.console }, c.nom)));
+const reglagesPublic = () => { const r = etat.reglages; return { relais: r.relais || null, voyage: !!r.voyage, clips: !!r.clips, langue: r.langue || null, mode_tv: !!r.mode_tv }; };
+async function changerPublic(changement, ok) {
+  await essayer(() => invoke("retro_reglages_public", { reglages: { ...reglagesPublic(), ...changement } }), ok).catch(() => {});
+  await rafraichir(); appliquerLangueEtTv(); dessiner();
+}
+// Un composant optionnel (Sunshine, Moonlight, ffmpeg) : on l'autorise puis on installe.
+async function installerOptionnels(noms) {
+  for (const nom of noms) await invoke("retro_activer_optionnel", { nom });
+  dire("Téléchargement en cours…");
+  await essayer(() => invoke("retro_installer"), (f) => f.length ? `Installé : ${f.join(", ")}.` : "Déjà installé.").catch(() => {});
+  await rafraichir(); dessiner();
+}
+const installe = (nom) => !!etat.versions?.[nom];
+
+// Le résultat d'un rangement, avec le choix de la console quand elle est douteuse.
+function bilanRangement(liste) {
+  const ranges = liste.filter((r) => r.range).length;
+  ouvrirVoile(el("h2", {}, ranges ? `${ranges} jeu${ranges > 1 ? "x" : ""} rangé${ranges > 1 ? "s" : ""}` : "Rangement"),
+    el("div", { class: "grille" }, liste.map((r) => {
+      const nom = r.chemin.split(/[\\/]/).pop();
+      if (!r.possibles.length) return el("div", { class: "jeu" }, el("div", { class: "titre" }, nom, el("small", {}, r.message)), el("span", { class: "badge " + (r.range ? "ok" : "att") }, r.range ? "Rangé" : "Pas rangé"));
+      const choix = el("select", {}, r.possibles.map((c) => el("option", { value: c }, NOMS_CONSOLES()[c] || c)));
+      return el("div", { class: "jeu" }, el("div", { class: "titre" }, nom, el("small", {}, "Ce format sert à plusieurs consoles : laquelle ?")), choix,
+        el("button", { class: "b", onclick: (e) => essayer(async () => { await invoke("retro_ranger_comme", { chemin: r.chemin, console: choix.value }); e.target.disabled = true; e.target.textContent = "Rangé"; }, "Rangé.").catch(() => {}) }, "Ranger"));
+    })),
+    el("p", { style: "color:var(--gris)" }, "Les jaquettes arrivent toutes seules au prochain affichage."),
+    el("div", { class: "ligne" }, el("button", { class: "p", onclick: async () => { fermerVoile(); await scanner(); } }, "Voir ma bibliothèque")));
+}
+async function ranger(chemins) {
+  if (!etat.reglages.dossier_jeux) { dire("Choisis d'abord le dossier de tes jeux (Réglages > Bibliothèque) : c'est là qu'ils seront rangés.", "erreur"); return; }
+  dire("Rangement…");
+  const liste = await essayer(() => invoke("retro_ranger", { chemins })).catch(() => null);
+  if (liste) { bilanRangement(liste); scanner(); }
+}
+// Glisser des jeux n'importe où dans la fenêtre : ils sont reconnus et rangés.
+listen("tauri://drag-drop", ({ payload }) => { if (payload?.paths?.length) ranger(payload.paths); });
+
+async function panneauAjouter(p, titre) {
+  titre("Ranger tout seul");
+  p.append(el("p", { style: "color:var(--gris)" }, "Glisse des jeux (ou un dossier entier) n'importe où dans cette fenêtre : la console est reconnue, le jeu part dans le bon dossier avec ses pistes, et sa jaquette suit."),
+    el("div", { class: "ligne" }, el("button", { class: "p", onclick: async () => { const l = await essayer(() => invoke("retro_choisir_a_ranger")).catch(() => null); if (l?.length) { bilanRangement(l); scanner(); } } }, "Choisir des fichiers…")));
+
+  titre("Reprendre mes jeux d'un autre émulateur");
+  p.append(el("p", { style: "color:var(--gris)" }, "RetroArch, Dolphin ou EmuDeck : tes dossiers de jeux s'ajoutent à la bibliothèque (rien n'est déplacé) et tes sauvegardes sont recopiées."));
+  const zone = el("div", { class: "grille" });
+  const montrerTrouvailles = (liste) => zone.replaceChildren(...(liste.length ? liste.map((t) => el("div", { class: "jeu" },
+    el("div", { class: "titre" }, { retroarch: "RetroArch", dolphin: "Dolphin", emudeck: "EmuDeck" }[t.source], el("small", {}, `${t.dossiers.reduce((n, d) => n + d.jeux, 0)} jeux dans ${t.dossiers.length} dossier(s) · ${t.sauvegardes.reduce((n, s) => n + s.fichiers, 0)} fichier(s) de sauvegarde`)),
+    el("button", { class: "p", onclick: (e) => essayer(async () => { e.target.disabled = true; const b = await invoke("retro_importer", { source: t.source, racine: t.racine }); await rafraichir(); await scanner(); return b; }, (b) => `Importé : ${b.dossiers} dossier(s) de jeux, ${b.sauvegardes} sauvegarde(s).`).catch(() => { e.target.disabled = false; }) }, "Importer")))
+    : [el("small", { style: "color:var(--gris)" }, "Rien trouvé aux endroits habituels : choisis le dossier à la main.")]));
+  p.append(el("div", { class: "ligne" },
+    el("button", { class: "b", onclick: async () => { zone.replaceChildren(el("small", {}, "Recherche…")); montrerTrouvailles(await invoke("retro_chercher_imports")); } }, "Chercher sur ce PC"),
+    el("button", { class: "b", onclick: async () => { const t = await essayer(() => invoke("retro_chercher_import_dans")).catch(() => null); if (t) montrerTrouvailles([t]); } }, "Choisir le dossier…")), zone);
+  if (etat.reglages.dossiers_en_plus?.length) {
+    p.append(el("small", { style: "color:var(--gris)" }, "Dossiers ajoutés à la bibliothèque :"));
+    for (const d of etat.reglages.dossiers_en_plus) p.append(el("div", { class: "jeu" }, el("div", { class: "titre" }, NOMS_CONSOLES()[d.console] || d.console, el("small", {}, d.chemin)),
+      el("button", { class: "b", onclick: async () => { await invoke("retro_retirer_dossier", { chemin: d.chemin }); await rafraichir(); await scanner(); } }, "Retirer")));
+  }
+
+  titre("Sauvegardes de mes vraies consoles");
+  const region = el("select", {}, ["EUR", "USA", "JAP"].map((r) => el("option", { value: r }, r)));
+  p.append(el("p", { style: "color:var(--gris)" }, "Carte mémoire GameCube copiée avec Swiss ou GCMM (.raw), une sauvegarde seule (.gci), ou une sauvegarde Wii extraite par SaveGame Manager GX (dossier à 4 lettres)."),
+    el("div", { class: "ligne" }, el("label", {}, "Région"), region,
+      el("button", { class: "b", onclick: () => essayer(() => invoke("retro_importer_sauvegarde_console", { dossier: false, region: region.value }), (m) => m || "Annulé.").catch(() => {}) }, "Carte GameCube…"),
+      el("button", { class: "b", onclick: () => essayer(() => invoke("retro_importer_sauvegarde_console", { dossier: true, region: region.value }), (m) => m || "Annulé.").catch(() => {}) }, "Sauvegarde Wii…")));
+
+  titre("Copier mes propres jeux (dump)");
+  const consoleGuide = choixConsole({}), etapes = el("ol", { style: "color:var(--gris)" });
+  const montrerGuide = async () => {
+    const l = await invoke("retro_guide_dump", { console: consoleGuide.value });
+    etapes.replaceChildren(...(l.length ? l.map((e) => el("li", { style: "margin:6px 0" }, el("b", { style: "color:var(--texte)" }, e.titre), " — ", e.texte)) : [el("li", {}, "Il faut un lecteur de cartouches pour cette console.")]));
+  };
+  consoleGuide.addEventListener("change", montrerGuide);
+  const verdict = el("div");
+  p.append(el("div", { class: "ligne" }, el("label", {}, "Console"), consoleGuide,
+    el("button", { class: "b", onclick: async () => {
+      const r = await essayer(() => invoke("retro_verifier_dump", { console: null })).catch(() => null);
+      if (!r) return;
+      const [chemin, v] = r, s = v.verification.statut;
+      verdict.replaceChildren(el("div", { class: "jeu" }, el("div", { class: "titre" }, chemin.split(/[\\/]/).pop(), el("small", {}, v.verification.details.join(" "))),
+        el("span", { class: "badge " + ({ bon: "ok", incertain: "att", abime: "err" }[s]) }, { bon: "Dump intact", incertain: "À confirmer", abime: "Dump abîmé" }[s])));
+    } }, "Vérifier un fichier…")), etapes, verdict);
+  montrerGuide();
+}
+
+async function panneauEnLigne(p, titre) {
+  const r = etat.reglages;
+  titre("Sans ouvrir de ports (relais)");
+  const relais = el("input", { value: r.relais || "", placeholder: "relais.exemple.fr ou 1.2.3.4:47700", style: "flex:1" });
+  p.append(el("p", { style: "color:var(--gris)" }, "Avec un relais, tes potes te rejoignent sans rien toucher à ta box : la room et la partie (consoles RetroArch) passent par lui. Le relais est un petit programme (squad-relais) à lancer sur un NAS ou un serveur."),
+    el("div", { class: "ligne" }, el("label", {}, "Relais"), relais, el("button", { class: "p", onclick: () => changerPublic({ relais: relais.value.trim() || null }, relais.value.trim() ? "Relais enregistré : tes prochaines rooms passent par lui." : "Relais retiré.") }, "Enregistrer")));
+  titre("Partage de sauvegarde");
+  p.append(el("p", { style: "color:var(--gris)" }, "La sauvegarde d'un jeu coop passe d'un hôte à l'autre : la plus récente est récupérée avant de lancer, la tienne est déposée après la partie. Il faut un dossier partagé (Réglages > Sauvegardes) commun à la bande."),
+    el("label", { class: "ligne" }, el("input", { type: "checkbox", checked: !!r.voyage, disabled: !r.dossier_synchro, onchange: (e) => changerPublic({ voyage: e.target.checked }, e.target.checked ? "Partage de sauvegarde activé." : "Partage de sauvegarde coupé.") }),
+      r.dossier_synchro ? "Activer le partage de sauvegarde" : "Choisis d'abord un dossier partagé dans Sauvegardes"));
+  titre("Profils de manettes de la communauté");
+  const c = choixConsole({});
+  p.append(el("p", { style: "color:var(--gris)" }, etat.manettes.length ? `Manette branchée : ${etat.manettes[0]}.` : "Branche ta manette pour récupérer ou partager son profil."),
+    el("div", { class: "ligne" }, el("label", {}, "Console"), c,
+      el("button", { class: "b", onclick: () => essayer(() => invoke("retro_manette_communaute", { console: c.value }), (m) => m).catch(() => {}) }, "Récupérer un profil partagé"),
+      el("button", { class: "b", onclick: () => essayer(() => invoke("retro_proposer_manette", { console: c.value }), "Page de proposition ouverte : relis et valide (compte GitHub gratuit).").catch(() => {}) }, "Partager le mien")));
+}
+
+async function panneauClips(p, titre) {
+  const r = etat.reglages;
+  titre("Le clip des 30 dernières secondes");
+  p.append(el("p", { style: "color:var(--gris)" }, "Pendant une partie, l'écran est enregistré en continu sur 45 secondes (les plus vieilles s'effacent). Ctrl+Alt+C garde les 30 dernières dans tes clips, à tout moment."));
+  if (!installe("ffmpeg")) p.append(el("div", { class: "ligne" }, el("button", { class: "p", onclick: () => installerOptionnels(["ffmpeg"]) }, "Installer l'enregistreur (ffmpeg, 90 Mo)")));
+  p.append(el("label", { class: "ligne" }, el("input", { type: "checkbox", checked: !!r.clips, disabled: !installe("ffmpeg"), onchange: (e) => changerPublic({ clips: e.target.checked }, e.target.checked ? "Clips activés : ils démarrent avec ta prochaine partie." : "Clips coupés.") }), "Enregistrer pendant mes parties"),
+    el("div", { class: "ligne" }, el("button", { class: "b", onclick: () => invoke("retro_clip") }, "Faire un clip maintenant"), el("button", { class: "b", onclick: () => essayer(() => invoke("retro_ouvrir_clips")).catch(() => {}) }, "Ouvrir mes clips")));
+  titre("Overlay pour OBS");
+  const infos = await invoke("retro_serveur_local").catch(() => null);
+  p.append(el("p", { style: "color:var(--gris)" }, "Dans OBS : Sources > + > Navigateur, colle cette adresse, taille 600 × 200. Le jeu, le temps et les joueurs de la room s'affichent tout seuls."),
+    infos ? el("div", { class: "ligne" }, el("code", {}, infos[1]), el("button", { class: "b", onclick: () => navigator.clipboard.writeText(infos[1]).then(() => dire("Adresse copiée.", "ok")) }, "Copier")) : el("small", {}, "Le serveur local n'a pas démarré."));
+}
+listen("retro-clip", ({ payload }) => { dire(payload.ok ? `Clip enregistré : ${payload.texte.split(/[\\/]/).pop()}` : payload.texte, payload.ok ? "ok" : "erreur"); son(payload.ok ? "valider" : "erreur"); });
+
+async function panneauTelephone(p, titre) {
+  titre("Ton téléphone comme manette");
+  const infos = await invoke("retro_serveur_local").catch((e) => { p.append(el("p", { style: "color:var(--erreur)" }, String(e))); return null; });
+  if (!infos) return;
+  const [i] = infos, qr = el("div", { style: "background:#fff;padding:10px;border-radius:12px;width:max-content" });
+  qr.innerHTML = i.qr_svg;
+  p.append(el("div", { class: "carte", style: "display:flex;gap:20px;align-items:center;flex-wrap:wrap" }, qr,
+    el("div", { style: "flex:1;min-width:240px" }, el("b", {}, "Scanne avec l'appareil photo du téléphone"),
+      el("small", {}, "Même Wi-Fi que ce PC. Chaque téléphone choisit son numéro de joueur (1 à 4) et devient une manette Xbox que tous les émulateurs voient."),
+      el("p", {}, el("code", { style: "word-break:break-all" }, i.adresse)),
+      el("small", {}, `${i.telephones} téléphone(s) connecté(s).`))));
+  if (!i.manettes_virtuelles) p.append(el("p", { style: "color:var(--attention)" }, "Les manettes virtuelles ne marchent que sous Windows."));
+  p.append(el("p", { style: "color:var(--gris)" }, "Il faut le pilote gratuit ViGEmBus (une fois, avec les droits administrateur). Sans lui, la page s'ouvre mais les touches n'arrivent pas aux jeux."),
+    el("div", { class: "ligne" }, el("button", { class: "b", onclick: () => invoke("retro_ouvrir_lien", { url: "https://github.com/nefarius/ViGEmBus/releases/latest" }).catch((e) => dire(String(e), "erreur")) }, "Télécharger ViGEmBus ↗"),
+      el("button", { class: "b", onclick: () => dessiner() }, "Rafraîchir")));
+}
+
+async function panneauDistance(p, titre) {
+  titre("Coop à distance (Wii U, DS…)");
+  p.append(el("p", { style: "color:var(--gris)" }, "Pour les consoles sans jeu en ligne : l'hôte lance le jeu chez lui et diffuse son écran, ses potes jouent dessus avec leur manette, comme s'ils étaient sur son canapé. Il faut être sur le même réseau, sur Tailscale, ou avoir ouvert les ports de Sunshine."));
+  if (!installe("sunshine") || !installe("moonlight")) p.append(el("div", { class: "ligne" }, el("button", { class: "p", onclick: () => installerOptionnels(["sunshine", "moonlight"]) }, "Installer Sunshine et Moonlight")));
+  const code = el("input", { placeholder: "Code à 4 chiffres", maxlength: 4, style: "width:150px" }), nom = el("input", { placeholder: "Nom du pote" });
+  p.append(el("div", { class: "carte" }, el("b", {}, "Je reçois les potes (hôte)"),
+    el("div", { class: "ligne" }, el("button", { class: "p", onclick: () => essayer(() => invoke("retro_diffusion_hote"), (a) => `Diffusion prête. Donne ton adresse à tes potes : ${a}`).catch(() => {}) }, "Diffuser mon écran"),
+      el("button", { class: "b", onclick: () => invoke("retro_diffusion_arreter").then(() => dire("Diffusion arrêtée.")) }, "Arrêter")),
+    el("small", {}, "Puis lance ton jeu normalement. Quand un pote te donne son code :"),
+    el("div", { class: "ligne" }, code, nom, el("button", { class: "b", onclick: () => essayer(() => invoke("retro_diffusion_accepter", { code: code.value.trim(), nom: nom.value.trim() || "Pote" }), "Pote accepté : il peut recevoir la partie.").catch(() => {}) }, "Accepter"))));
+  const hote = el("input", { placeholder: "Adresse de l'hôte (ex. 192.168.1.20)", value: memo.lire("hote-distance") || "", style: "flex:1" });
+  p.append(el("div", { class: "carte", style: "margin-top:12px" }, el("b", {}, "Je rejoins un pote"),
+    el("div", { class: "ligne" }, hote),
+    el("div", { class: "ligne" }, el("button", { class: "b", onclick: () => essayer(async () => { memo.ecrire("hote-distance", hote.value.trim()); return invoke("retro_diffusion_appairer", { hote: hote.value }); }, (c) => `Donne ce code à l'hôte : ${c}`).catch(() => {}) }, "1. S'appairer (une seule fois)"),
+      el("button", { class: "p", onclick: () => essayer(() => invoke("retro_diffusion_recevoir", { hote: hote.value }), "Connexion à la partie…").catch(() => {}) }, "2. Recevoir la partie"))));
+}
+
+async function panneauLangue(p, titre) {
+  const r = etat.reglages;
+  titre("Langue");
+  p.append(el("div", { class: "ligne" }, el("select", { onchange: (e) => changerPublic({ langue: e.target.value || null }) },
+    el("option", { value: "", selected: !r.langue }, "Celle de l'ordinateur"), el("option", { value: "fr", selected: r.langue === "fr" }, "Français"), el("option", { value: "en", selected: r.langue === "en" }, "English"))));
+  titre("Mode TV");
+  p.append(el("p", { style: "color:var(--gris)" }, "Plein écran, interface agrandie pour le canapé, tout se pilote à la manette."),
+    el("div", { class: "ligne" }, el("button", { class: r.mode_tv ? "b" : "p", onclick: () => changerPublic({ mode_tv: !r.mode_tv }) }, r.mode_tv ? "Quitter le mode TV" : "Passer en mode TV")));
+}
+
+// La langue (anglais : dictionnaire retro-en.js) et le mode TV.
+function appliquerLangueEtTv() {
+  const r = etat?.reglages || {};
+  const langue = r.langue || (navigator.language || "fr").slice(0, 2);
+  window.traduction?.activer(langue === "en");
+  document.body.classList.toggle("tv", !!r.mode_tv);
+  invoke("retro_plein_ecran", { actif: !!r.mode_tv }).catch(() => {});
+}
+
+// Les batteries de manettes faibles, avant de jouer à plusieurs.
+async function alerteBatteries() {
+  const faibles = (await invoke("retro_batteries").catch(() => [])).filter((b) => b.pourcent != null && b.pourcent <= 20 && !b.en_charge);
+  if (faibles.length) dire(`Batterie faible : ${faibles.map((b) => `${b.manette} (${b.pourcent} %)`).join(", ")}. Branche-la avant de lancer.`, "erreur");
+  return faibles.length;
+}
+
+// Le carnet de progression d'un jeu (dans la fiche).
+async function ongletCarnet(f, zone) {
+  const liste = el("div", { class: "grille" });
+  const montrer = (notes) => liste.replaceChildren(...(notes.length ? notes.map((n) => el("div", { class: "jeu" }, el("div", { class: "titre" }, n.texte, el("small", {}, `${n.auteur} · ${new Date(n.quand_ms).toLocaleDateString()}`))))
+    : [el("div", { class: "vide" }, "Rien encore : note où vous en êtes pour la prochaine soirée.")]));
+  const texte = el("input", { placeholder: "On en est au temple du vent…", maxlength: 500, style: "flex:1", onkeydown: (e) => { if (e.key === "Enter") ajouter(); } });
+  const ajouter = () => essayer(async () => { montrer(await invoke("retro_ecrire_carnet", { titre: f.titre, texte: texte.value })); texte.value = ""; }, "Noté.").catch(() => {});
+  zone.append(el("p", { style: "color:var(--gris);margin-top:0" }, etat.reglages.dossier_synchro ? "Le carnet est partagé avec la bande par le dossier de synchronisation." : "Choisis un dossier partagé (Réglages > Sauvegardes) pour que la bande voie ce carnet."),
+    el("div", { class: "ligne" }, texte, el("button", { class: "p", onclick: ajouter }, "Noter")), liste);
+  montrer(await invoke("retro_carnet", { titre: f.titre }));
+}
+
+// Les réglages partagés par la communauté (dans l'onglet Réglages d'une fiche).
+function blocCommunaute(f, perso, sauver, montrer) {
+  const info = el("small", { style: "color:var(--gris)" });
+  return el("div", {}, el("h3", {}, "Réglages de la communauté"), info,
+    el("div", { class: "ligne" },
+      el("button", { class: "b", onclick: () => essayer(async () => {
+        const r = await invoke("retro_reglages_communaute", { console: f.console, titre: f.titre });
+        perso.reglages = { ...r.reglages }; await sauver(`Réglages de ${r.auteur} appliqués${r.note ? ` : ${r.note}` : ""}.`); montrer("reglages");
+      }).catch(() => {}) }, "Essayer les réglages partagés"),
+      el("button", { class: "b", onclick: () => essayer(() => invoke("retro_proposer_reglages", { console: f.console, titre: f.titre, note: "" }), "Page de proposition ouverte : relis et valide.").catch(() => {}) }, "Partager les miens")));
+}
+
 // ---------- Nouveautés ----------
-const NOUVEAUTES = { version: "hub-2", points: [
+const NOUVEAUTES = { version: "public-1", points: [
+  "Glisse tes jeux n'importe où dans la fenêtre : la console est reconnue et ils sont rangés tout seuls, jaquette comprise.",
+  "Reprends tes jeux et sauvegardes de RetroArch, Dolphin ou EmuDeck en un clic, et même tes cartes mémoire GameCube.",
+  "Invitations vérifiées : avant de cliquer, tu sais si tu as la même version du jeu ; les émulateurs se mettent à jour seuls.",
+  "Sans ouvrir de ports grâce à un relais, coop à distance pour la Wii U et la DS, ton téléphone comme manette.",
+  "Carnet de progression partagé, sauvegarde qui passe d'un hôte à l'autre, clip des 30 dernières secondes (Ctrl+Alt+C).",
+  "Profil invité, mode TV, English, overlay OBS, réglages et profils de manettes partagés par la communauté.",
+] };
+const NOUVEAUTES_AVANT = { version: "hub-2", points: [
   "Ma fiche : statut (à faire, en cours, fini, 100 %), favoris épinglés, étiquettes, collections et notes, pour chaque profil.",
   "Réglages par jeu (image, 16:9, volume, vibration, réduction de latence) et codes de triche dans la fiche d'un jeu.",
   "Room : chat, choix du port manette, places gardées pour des potes, retrait d'un joueur.",
@@ -1169,7 +1422,7 @@ function nouveautes() {
 // ---------- Démarrage ----------
 async function rafraichir() { etat = await invoke("retro_etat"); dessinerNav(); }
 async function scanner() {
-  if (!etat.reglages.dossier_jeux) return;
+  if (!etat.reglages.dossier_jeux && !etat.reglages.dossiers_en_plus?.length) return;
   dire("Scan en cours…");
   try { fiches = await invoke("retro_bibliotheque"); dire(`${fiches.length} jeu${fiches.length > 1 ? "x" : ""} trouvé${fiches.length > 1 ? "s" : ""}.`, "ok"); }
   catch (e) { fiches = []; dire(String(e), "erreur"); }
@@ -1177,7 +1430,7 @@ async function scanner() {
 }
 (async () => {
   if (memo.lire("calme")) document.body.classList.add("calme");
-  await rafraichir(); await scanner(); dessiner();
+  await rafraichir(); appliquerLangueEtTv(); await scanner(); dessiner();
   // « Qui joue ? » au démarrage, sauf si on entre directement avec le dernier profil.
   if (!etat.comptes.liste.length || !etat.reglages.entrer_direct || !compteActif()) ecranProfils();
   else { dire(`${salut()} ${monPseudo()} !`, "ok"); nouveautes(); }

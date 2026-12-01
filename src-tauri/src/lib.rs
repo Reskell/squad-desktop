@@ -462,7 +462,8 @@ fn retro_synchroniser(retro: EtatRetro<'_>) -> Result<squad_retro::synchro::Bila
 #[tauri::command]
 fn retro_ouvrir_lien(app: AppHandle, url: String) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
-    let ok = url.starts_with("https://discord.com/") || url.starts_with("https://discord.gg/") || url.starts_with("discord://") || url.starts_with("https://www.google.com/search?");
+    let ok = url.starts_with("https://discord.com/") || url.starts_with("https://discord.gg/") || url.starts_with("discord://") || url.starts_with("https://www.google.com/search?")
+        || url == "https://github.com/nefarius/ViGEmBus/releases/latest";
     if !ok {
         return Err("Seuls les liens Discord s'ouvrent depuis SQUAD//RETRO.".into());
     }
@@ -692,7 +693,7 @@ fn retro_rejoindre(app: AppHandle, retro: EtatRetro<'_>, lien: String, chemin: S
 /// Lit un lien d'invitation (pour savoir quel jeu choisir avant de rejoindre).
 #[tauri::command]
 fn retro_lire_invitation(lien: String) -> Result<squad_retro::netplay::Invitation, String> {
-    squad_retro::netplay::Invitation::lire(lien.trim())
+    squad_retro::netplay::Invitation::lire_partout(&lien)
 }
 
 #[tauri::command]
