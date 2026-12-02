@@ -637,7 +637,7 @@ async function accueil(v) {
       el("span", { class: "icone" }, el("span", { class: "pastille" + (c.manques.length ? " non" : "") })),
       el("b", {}, c.nom), el("small", {}, `${n} jeu${n > 1 ? "x" : ""} · ${c.manques.length ? "pas encore prête" : c.configuree ? "prête" : "à configurer"}`));
   }), cachees.length ? el("button", { class: "tuile neutre", onclick: () => { toutesConsoles = !toutesConsoles; son("deplacer"); dessiner(); } },
-    el("b", {}, toutesConsoles ? "Moins de consoles" : `+ ${cachees.length} consoles`), el("small", {}, toutesConsoles ? "" : "Wii U, Switch, Game Boy, GBA, DS, Mega Drive, Saturn, Dreamcast, PSP, PS2, arcade…")) : null));
+    el("b", {}, toutesConsoles ? "Moins de consoles" : `+ ${cachees.length} consoles`), el("small", {}, toutesConsoles ? "" : "Game Boy, GBA, DS, Mega Drive, Saturn, Dreamcast, PSP, PS2, arcade…")) : null));
 
   v.append(el("h3", {}, "Ta plaza"));
   const croises = await invoke("retro_croises").catch(() => []);

@@ -1,0 +1,49 @@
+# Un .exe d'installation de la branche retro-vague-1, pour tester sans
+# PowerShell. Publié en « pré-version » : l'appli de la bande ne le prend
+# pas comme mise à jour (seule la dernière version normale compte).
+name: Construire un .exe de test
+
+on:
+  push:
+    branches: [retro-vague-1]
+    paths-ignore: ['**.md']
+
+concurrency:
+  group: exe-de-test
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+          key: exe-de-test
+
+      - run: npm ci
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        with:
+          tagName: retro-test-${{ github.run_number }}
+          releaseName: SQUAD (test RETRO n°${{ github.run_number }})
+          releaseBody: >-
+            Version de test de SQUAD//RETRO (branche retro-vague-1). Télécharge
+            SQUAD_…_x64-setup.exe ci-dessous et lance-le : il remplace l'app
+            SQUAD installée. La prochaine vraie version la remplacera à son tour.
+          releaseDraft: false
+          prerelease: true
