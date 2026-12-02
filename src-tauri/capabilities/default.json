@@ -20,6 +20,8 @@
     "allow-parties-envoyees",
     "allow-parties-en-cours",
     "allow-presence-invisible",
+    "allow-ouvrir-squad-retro",
+    "allow-retro-ouvrir-invitation",
     "allow-jeux-hors-steam",
     "allow-choisir-programme",
     "allow-associer-jeu-hors-steam",
