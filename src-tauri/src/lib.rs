@@ -86,6 +86,39 @@ fn ouvrir_dans_le_navigateur(url: &Url) {
     let _ = tauri_plugin_opener::open_url(url.as_str(), None::<&str>);
 }
 
+/// SQUAD//RETRO est une appli à part (dépôt Reskell/Squad-retro). Son lien
+/// squadretro:// l'ouvre si elle est installée ; sinon, la page de
+/// téléchargement s'ouvre dans le navigateur.
+const PAGE_RETRO: &str = "https://reskell.github.io/Squad-retro/";
+
+fn ouvrir_squad_retro_sur(lien: &str) -> Result<(), String> {
+    if tauri_plugin_opener::open_url(lien, None::<&str>).is_err() {
+        tauri_plugin_opener::open_url(PAGE_RETRO, None::<&str>).map_err(|e| e.to_string())?;
+        return Err("SQUAD//RETRO n'est pas installé : la page de téléchargement s'ouvre.".into());
+    }
+    Ok(())
+}
+
+/// Le bouton « SQUAD//RETRO » (menu de l'icône, site) : ouvre l'appli.
+#[tauri::command]
+fn ouvrir_squad_retro() -> Result<(), String> {
+    ouvrir_squad_retro_sur("squadretro://ouvrir")
+}
+
+/// « Rejoindre » une room SQUAD//RETRO depuis le site : l'appli Retro
+/// s'ouvre directement sur l'invitation.
+#[tauri::command]
+fn retro_ouvrir_invitation(lien: String) -> Result<(), String> {
+    let lien = lien.trim();
+    let invitation = (lien.starts_with("squadretro://rejoindre?") || lien.starts_with("https://reskell.github.io/Squad-retro/rejoindre/"))
+        && lien.len() <= 600
+        && !lien.chars().any(|c| c.is_whitespace() || c.is_control());
+    if !invitation {
+        return Err("Ce lien n'est pas une invitation SQUAD//RETRO.".into());
+    }
+    ouvrir_squad_retro_sur(lien)
+}
+
 fn reste_dans_la_fenetre(url: &Url) -> bool {
     liens::reste_dans_la_fenetre(url.scheme(), url.host_str().unwrap_or(""), url.path())
 }
@@ -730,6 +763,7 @@ pub fn run() {
                 None::<&str>,
             )?;
             let compagnon = MenuItem::with_id(app, "compagnon", "Ouvrir le compagnon LoL", true, None::<&str>)?;
+            let retro = MenuItem::with_id(app, "retro", "SQUAD//RETRO", true, None::<&str>)?;
             let compagnon_auto = CheckMenuItem::with_id(
                 app,
                 "compagnon_auto",
@@ -763,6 +797,7 @@ pub fn run() {
                     &[
                         &ouvrir,
                         &compagnon,
+                        &retro,
                         &demarrage,
                         &invisible,
                         &compagnon_auto,
@@ -803,6 +838,9 @@ pub fn run() {
                         let _ = app.emit("invisible", etat);
                     }
                     "verifier" => verifier_maintenant(app),
+                    "retro" => {
+                        let _ = ouvrir_squad_retro();
+                    }
                     "compagnon" => {
                         let _ = creer_le_compagnon(app);
                     }
@@ -852,6 +890,8 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            ouvrir_squad_retro,
+            retro_ouvrir_invitation,
             jeux_installes,
             parties_a_envoyer,
             parties_envoyees,

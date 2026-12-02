@@ -11,6 +11,8 @@ fn main() {
                 "parties_envoyees",
                 "parties_en_cours",
                 "presence_invisible",
+                "ouvrir_squad_retro",
+                "retro_ouvrir_invitation",
                 "jeux_hors_steam",
                 "choisir_programme",
                 "associer_jeu_hors_steam",

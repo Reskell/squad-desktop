@@ -1,0 +1,38 @@
+# Vérifier chaque branche sur Windows, avant de fusionner : une partie du
+# code n'existe que sous Windows (manettes virtuelles des téléphones,
+# registre…) et ne se compile pas ailleurs.
+name: Vérifier sur Windows
+
+on:
+  push:
+    branches-ignore: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: verifier-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: src-tauri
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: Compiler
+        run: cargo build --locked
+      # Les tests sont compilés ici mais lancés sous Linux : sous Windows, un
+      # exécutable de test Tauri sans manifeste d'application s'arrête au
+      # démarrage (STATUS_ENTRYPOINT_NOT_FOUND, comctl32).
+      - name: Tests (compilation)
+        run: cargo test --locked --no-run
+      - name: Clippy (avertissements du code Windows)
+        run: cargo clippy --locked --all-targets
